@@ -1,0 +1,511 @@
+/*! 蛇蛇單字冒險 Snake Word Adventure
+ *  © 2026 小魚爹學習樂園 All Rights Reserved.
+ *  https://nickblog.space | nickpower0511@gmail.com
+ *  未經授權禁止複製、修改或散佈。
+ */
+/* ════════════════════════════════════════════
+   game.js — 主引擎：遊戲循環、關卡、狀態管理
+   ════════════════════════════════════════════ */
+
+const Game = (() => {
+  let canvas, ctx;
+  let dpr = 1;  // devicePixelRatio
+
+  // 遊戲狀態
+  const STATE = {
+    MENU: 'menu',
+    SETTINGS: 'settings',
+    HELP: 'help',
+    LEVEL_SELECT: 'level_select',  // 單字難度選擇
+    PREVIEW: 'preview',
+    PLAYING: 'playing',
+    PAUSE: 'pause',
+    WORD_COMPLETE: 'word_complete',
+    LEVEL_CLEAR: 'level_clear',
+    WRONG_COUNTDOWN: 'wrong_countdown',  // 吃錯後倒數
+    SPELLING: 'spelling',                // 完成單字拼讀中
+    GAME_OVER: 'game_over',
+  };
+
+  let state = STATE.MENU;
+  let level = 1;
+  let lives = 3;
+  let wordQueue = [];
+  let usedWords = new Set();
+  let moveTimer = 0;
+  let lastTime = 0;
+  let previewTimer = 0;
+  let wordCompleteTimer = 0;
+  let levelClearTimer = 0;
+  let invincibleTimer = 0;
+  let wrongCountdownTimer = 0;
+  let spellingState = null;  // { word, charIndex, phaseTimer, phase }
+  let selectedWordLevel = 'elementary';  // 玩家選擇的單字難度
+  let _lastTouchTime = 0;  // 觸控時間戳，用來忽略瀏覽器在 touchend 後合成的 click 事件（避免暫停被立刻取消）
+
+  // 設定
+  let settings = {
+    difficulty: Config.DIFFICULTY.EASY,
+    control: Config.CONTROL.SWIPE,
+  };
+
+  function init() {
+    canvas = document.getElementById('gameCanvas');
+    ctx = canvas.getContext('2d');
+
+    _resize();
+    window.addEventListener('resize', _resize);
+
+    UI.init(canvas, ctx);
+    Audio.initVoices();
+    Audio.preload();
+    _loadSettings();
+
+    canvas.addEventListener('click', _handleClick);
+    canvas.addEventListener('touchend', _handleTouchClick);
+
+    Controls.init(_onDirection, _onPause, _onConfirm);
+    Controls.setMode(settings.control);
+
+    requestAnimationFrame(_loop);
+  }
+
+  // ── HiDPI 處理 ──
+  function _resize() {
+    dpr = window.devicePixelRatio || 1;
+    const container = document.getElementById('game-container');
+    const maxW = Math.min(window.innerWidth, 800);
+    const maxH = window.innerHeight;
+    // 先用寬度算 cellSize，若總高超出 viewport 就改用高度反推（避免 CSS max-height 壓扁畫面）
+    let cellSize = Math.floor(maxW / Config.GRID.cols);
+    const totalUnits = Config.GRID.rows + 3.5;  // 棋盤 19 行 + HUD 占 3.5 格
+    if (cellSize * totalUnits > maxH) {
+      cellSize = Math.floor(maxH / totalUnits);
+    }
+    Config.GRID.cellSize = cellSize;
+    Config.HUD_HEIGHT = Math.floor(cellSize * 3.5);
+
+    const logicalW = cellSize * Config.GRID.cols;
+    const logicalH = Config.HUD_HEIGHT + cellSize * Config.GRID.rows;
+
+    // canvas 內部解析度 = 邏輯尺寸 × dpr
+    canvas.width = logicalW * dpr;
+    canvas.height = logicalH * dpr;
+
+    // CSS 顯示尺寸 = 邏輯尺寸
+    canvas.style.width = logicalW + 'px';
+    canvas.style.height = logicalH + 'px';
+
+    container.style.width = logicalW + 'px';
+
+    // 縮放 context 讓繪圖程式碼不需要管 dpr
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // 取得邏輯尺寸（給 UI 用）
+  function _logicalW() { return canvas.width / dpr; }
+  function _logicalH() { return canvas.height / dpr; }
+
+  // ── 遊戲循環 ──
+  function _loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = timestamp - lastTime;
+    lastTime = timestamp;
+    _update(dt);
+    _render();
+    requestAnimationFrame(_loop);
+  }
+
+  function _update(dt) {
+    if (state === STATE.PREVIEW) {
+      previewTimer -= dt;
+      if (previewTimer <= 0) state = STATE.PLAYING;
+      return;
+    }
+    if (state === STATE.WORD_COMPLETE) {
+      wordCompleteTimer -= dt;
+      if (wordCompleteTimer <= 0) _nextWord();
+      return;
+    }
+    if (state === STATE.LEVEL_CLEAR) {
+      levelClearTimer -= dt;
+      if (levelClearTimer <= 0) {
+        level++;
+        Snake.resetToInit();
+        _startLevel();
+      }
+      return;
+    }
+    if (state === STATE.WRONG_COUNTDOWN) {
+      wrongCountdownTimer -= dt;
+      if (wrongCountdownTimer <= 0) {
+        state = STATE.PLAYING;
+      }
+      return;
+    }
+    if (state === STATE.SPELLING) {
+      _updateSpelling(dt);
+      return;
+    }
+    if (state !== STATE.PLAYING) return;
+
+    if (invincibleTimer > 0) invincibleTimer -= dt;
+
+    moveTimer += dt;
+    const interval = Config.getMoveInterval(level);
+    if (moveTimer >= interval) {
+      moveTimer -= interval;
+      _moveSnake();
+    }
+  }
+
+  function _moveSnake() {
+    const result = Snake.move();
+
+    if (result.collision) {
+      lives--;
+      Scoring.onCollision();
+      Audio.playCollision();
+      UI.triggerShake();
+
+      if (lives <= 0) {
+        state = STATE.GAME_OVER;
+        if (window.NickBlogProgress) {
+          window.NickBlogProgress.record('snake-word-game', { event: 'result', score: Scoring.getScore(), level });
+        }
+        Audio.stopBgm();
+        Audio.playGameOver();
+        return;
+      }
+      Snake.resetToInit();
+      moveTimer = 0;
+      return;
+    }
+
+    const head = result.head;
+    const eatResult = Letters.checkEat(head.x, head.y);
+
+    if (eatResult === 'correct') {
+      Snake.grow();
+      Scoring.onCorrectLetter();
+
+      // 念出剛吃到的字母（用小寫避免 TTS 念成 "capital X"）
+      const eatenChar = Letters.getCurrentWord().word[Letters.getLetterIndex() - 1];
+      if (eatenChar) Audio.speak(eatenChar.toLowerCase());
+
+      if (Letters.isWordComplete()) {
+        Scoring.onWordComplete();
+        const word = Letters.getCurrentWord();
+        // 延遲進入拼讀模式，等最後一個字母念完
+        state = STATE.WORD_COMPLETE;
+        wordCompleteTimer = 1200;  // 等字母發音結束
+        // 用 setTimeout 延遲進入拼讀，避免音效重疊
+        setTimeout(() => {
+          Audio.playWordComplete();
+          if (Scoring.getCombo() >= 2) Audio.playComboUp();
+          state = STATE.SPELLING;
+          spellingState = {
+            word: word,
+            chars: word.word.toUpperCase().split(''),
+            charIndex: 0,
+            phase: 'letters',
+            phaseTimer: 800,
+          };
+        }, 1200);
+      }
+    } else if (eatResult === 'wrong') {
+      Scoring.onWrongLetter();
+      Audio.playWrong();
+      UI.triggerShake();
+      Letters.reshufflePositions(Config.getDistractorCount(level));
+      // 蛇回到初始位置，倒數 3 秒再繼續
+      Snake.resetToInit();
+      moveTimer = 0;
+      state = STATE.WRONG_COUNTDOWN;
+      wrongCountdownTimer = 3000;
+    }
+  }
+
+  // ── 關卡管理 ──
+  function _startGame() {
+    if (window.NickBlogProgress) window.NickBlogProgress.record('snake-word-game', { event: 'start' });
+    level = 1;
+    lives = Config.LIVES.max;
+    usedWords.clear();
+    Scoring.reset();
+    Snake.init();
+    Audio.playBgm();
+    _startLevel();
+  }
+
+  function _startLevel() {
+    // 使用玩家選擇的單字難度，而非 level 自動對應
+    const allWords = Levels.getWords(selectedWordLevel);
+    const available = allWords.filter(w => !usedWords.has(w.word));
+    wordQueue = available.slice(0, Config.WORDS_PER_LEVEL);
+
+    if (wordQueue.length < Config.WORDS_PER_LEVEL) {
+      usedWords.clear();
+      wordQueue = Levels.getWords(selectedWordLevel).slice(0, Config.WORDS_PER_LEVEL);
+    }
+
+    wordQueue.forEach(w => usedWords.add(w.word));
+    _showNextWord();
+  }
+
+  function _showNextWord() {
+    if (wordQueue.length === 0) {
+      Scoring.onLevelClear();
+      if (window.NickBlogProgress) {
+        window.NickBlogProgress.record('snake-word-game', { event: 'complete', score: Scoring.getScore(), level });
+      }
+      Audio.playLevelClear();
+      state = STATE.LEVEL_CLEAR;
+      levelClearTimer = 1500;
+      return;
+    }
+    const word = wordQueue.shift();
+    Letters.setWord(word, Config.getDistractorCount(level));
+    // 預覽：英文 + 中文發音
+    Audio.speakWithChinese(word.word, word.translation);
+    state = STATE.PREVIEW;
+    previewTimer = Config.PREVIEW_DURATION;
+  }
+
+  // 拼讀狀態更新
+  function _updateSpelling(dt) {
+    if (!spellingState) return;
+    spellingState.phaseTimer -= dt;
+    if (spellingState.phaseTimer > 0) return;
+
+    if (spellingState.phase === 'letters') {
+      // 念出當前字母
+      if (spellingState.charIndex < spellingState.chars.length) {
+        Audio.speak(spellingState.chars[spellingState.charIndex].toLowerCase());
+        spellingState.charIndex++;
+        spellingState.phaseTimer = 550; // 每個字母間隔
+      } else {
+        // 所有字母念完，下一階段念整個單字
+        spellingState.phase = 'word';
+        spellingState.phaseTimer = 400;
+      }
+    } else if (spellingState.phase === 'word') {
+      Audio.speak(spellingState.word.word);
+      spellingState.phase = 'chinese';
+      spellingState.phaseTimer = 1200; // 等英文念完
+    } else if (spellingState.phase === 'chinese') {
+      // 念中文
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(spellingState.word.translation);
+        u.lang = 'zh-TW';
+        u.rate = 0.9;
+        u.volume = 1.0;
+        window.speechSynthesis.speak(u);
+      }
+      spellingState.phase = 'done';
+      spellingState.phaseTimer = 1500; // 等中文念完
+    } else {
+      // 全部念完，進入下一個單字
+      spellingState = null;
+      _showNextWord();
+    }
+  }
+
+  function _nextWord() { _showNextWord(); }
+
+  // ── 控制回調 ──
+  function _onDirection(dir) {
+    if (state !== STATE.PLAYING) return;
+    Snake.setDirection(dir);
+    // 按鍵後立刻移動，不等計時器（操作更靈敏）
+    const interval = Config.getMoveInterval(level);
+    if (moveTimer > interval * 0.3) {
+      moveTimer = 0;
+      _moveSnake();
+    }
+  }
+
+  function _onPause() {
+    if (state === STATE.PLAYING) {
+      state = STATE.PAUSE;
+      Audio.pauseBgm();
+    } else if (state === STATE.PAUSE) {
+      state = STATE.PLAYING;
+      Audio.resumeBgm();
+    }
+  }
+
+  function _onConfirm() {
+    if (state === STATE.GAME_OVER) state = STATE.MENU;
+    else if (state === STATE.PAUSE) _onPause();  // 統一用 _onPause
+  }
+
+  // ── 點擊處理 ──
+  function _getClickPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = (canvas.width / dpr) / rect.width;
+    const scaleY = (canvas.height / dpr) / rect.height;
+    let clientX, clientY;
+    if (e.changedTouches) {
+      clientX = e.changedTouches[0].clientX;
+      clientY = e.changedTouches[0].clientY;
+    } else {
+      clientX = e.clientX;
+      clientY = e.clientY;
+    }
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  }
+
+  function _hitTest(pos, btn) {
+    return pos.x >= btn.x && pos.x <= btn.x + btn.w &&
+           pos.y >= btn.y && pos.y <= btn.y + btn.h;
+  }
+
+  function _handleClick(e) {
+    // 忽略 touchend 之後瀏覽器合成的 click（否則暫停會被立刻取消）
+    if (Date.now() - _lastTouchTime < 600) return;
+    _processClick(e);
+  }
+  function _handleTouchClick(e) {
+    _lastTouchTime = Date.now();
+    e.preventDefault();  // 阻止合成 click（雙保險）
+    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT, STATE.GAME_OVER, STATE.PAUSE].includes(state)) {
+      e.stopImmediatePropagation();  // 阻止 controls.js 的 touchend handler 繼續跑（避免 _onConfirm 把 PAUSE 切回 PLAYING）
+      _processClick(e);
+      return;
+    }
+    // 暫停按鈕（遊戲中 HUD 區域）
+    if (state === STATE.PLAYING) {
+      const pos = _getClickPos(e);
+      const pauseBtn = UI.getPauseButton();
+      if (pauseBtn && _hitTest(pos, pauseBtn)) {
+        e.stopImmediatePropagation();  // 阻止 controls.js 把這次點擊當成 confirm 而立刻取消暫停
+        _onPause();
+      }
+    }
+  }
+
+  function _processClick(e) {
+    const pos = _getClickPos(e);
+
+    if (state === STATE.MENU) {
+      (UI.getMenuButtons() || []).forEach(btn => {
+        if (_hitTest(pos, btn)) {
+          Audio.playClick();
+          if (btn.action === 'start') state = STATE.LEVEL_SELECT;
+          else if (btn.action === 'settings') state = STATE.SETTINGS;
+          else if (btn.action === 'help') state = STATE.HELP;
+          else if (btn.action === 'home') window.location.href = 'https://nickblog.space';
+          else if (btn.action === 'contact') window.location.href = 'mailto:nickpower0511@gmail.com';
+        }
+      });
+    } else if (state === STATE.LEVEL_SELECT) {
+      (UI.getLevelSelectButtons() || []).forEach(btn => {
+        if (_hitTest(pos, btn)) {
+          Audio.playClick();
+          if (btn.action === 'back') {
+            state = STATE.MENU;
+          } else {
+            selectedWordLevel = btn.value;
+            _startGame();
+          }
+        }
+      });
+    } else if (state === STATE.SETTINGS) {
+      (UI.getSettingsButtons() || []).forEach(btn => {
+        if (_hitTest(pos, btn)) {
+          Audio.playClick();
+          if (btn.action === 'difficulty') settings.difficulty = btn.value;
+          else if (btn.action === 'control') {
+            settings.control = btn.value;
+            Controls.setMode(btn.value);
+          } else if (btn.action === 'back') {
+            _saveSettings();
+            state = STATE.MENU;
+          }
+        }
+      });
+    } else if (state === STATE.HELP) {
+      const helpBack = UI.getHelpBackButton();
+      if (helpBack && _hitTest(pos, helpBack)) {
+        Audio.playClick();
+        state = STATE.MENU;
+      }
+    } else if (state === STATE.GAME_OVER) {
+      Audio.playClick();
+      state = STATE.MENU;
+    } else if (state === STATE.PAUSE) {
+      Audio.playClick();
+      _onPause();  // 用 _onPause 統一處理（含 resumeBgm）
+    } else if (state === STATE.PLAYING) {
+      // 檢查暫停按鈕
+      const pauseBtn = UI.getPauseButton();
+      if (pauseBtn && _hitTest(pos, pauseBtn)) {
+        _onPause();
+      }
+    }
+  }
+
+  // ── 渲染 ──
+  function _render() {
+    const lw = _logicalW();
+    const lh = _logicalH();
+    ctx.clearRect(0, 0, lw, lh);
+
+    if (state === STATE.MENU) { UI.drawMenu(settings); return; }
+    if (state === STATE.SETTINGS) { UI.drawSettings(settings); return; }
+    if (state === STATE.HELP) { UI.drawHelp(); return; }
+    if (state === STATE.LEVEL_SELECT) { UI.drawLevelSelect(); return; }
+
+    // 遊戲畫面
+    const shake = UI.getShakeOffset();
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
+
+    UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar());
+    UI.drawBoard();
+    UI.drawLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
+    UI.drawSnake(Snake.getBody(), Snake.getDirection(), invincibleTimer > 0);
+
+    ctx.restore();
+
+    // 覆蓋畫面
+    if (state === STATE.PREVIEW) UI.drawPreview(Letters.getCurrentWord(), previewTimer);
+    else if (state === STATE.PAUSE) UI.drawPause();
+    else if (state === STATE.WORD_COMPLETE) UI.drawWordCompleteOverlay(Letters.getCurrentWord());
+    else if (state === STATE.WRONG_COUNTDOWN) UI.drawWrongCountdown(wrongCountdownTimer);
+    else if (state === STATE.SPELLING) UI.drawSpelling(spellingState);
+    else if (state === STATE.LEVEL_CLEAR) UI.drawLevelClear(level);
+    else if (state === STATE.GAME_OVER) UI.drawGameOver();
+  }
+
+  // ── 設定存取 ──
+  function _loadSettings() {
+    try {
+      const saved = localStorage.getItem(Config.STORAGE_KEY);
+      if (saved) {
+        const s = JSON.parse(saved);
+        if (s.difficulty) settings.difficulty = s.difficulty;
+        if (s.control) settings.control = s.control;
+      }
+    } catch (e) {}
+  }
+
+  function _saveSettings() {
+    try {
+      localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(settings));
+    } catch (e) {}
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+
+  return { init };
+})();

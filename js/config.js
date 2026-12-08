@@ -1,0 +1,108 @@
+/*! 蛇蛇單字冒險 Snake Word Adventure
+ *  © 2026 小魚爹學習樂園 All Rights Reserved.
+ *  https://nickblog.space | nickpower0511@gmail.com
+ *  未經授權禁止複製、修改或散佈。
+ */
+/* ════════════════════════════════════════════
+   config.js — 蛇蛇單字冒險：遊戲參數設定
+   ════════════════════════════════════════════ */
+
+const Config = (() => {
+  // 地圖格子
+  const GRID = {
+    cols: 14,
+    rows: 19,
+    cellSize: 0,  // 動態計算
+  };
+
+  // HUD 高度（像素，動態計算後覆寫）
+  let HUD_HEIGHT = 100;
+
+  // 蛇
+  const SNAKE = {
+    initLength: 3,
+    initDirection: 'up',
+  };
+
+  // 生命
+  const LIVES = {
+    max: 3,
+  };
+
+  // 難度對應（Level → 移動速度、干擾字母數）
+  // 移動間隔 ms/格
+  function getMoveInterval(level) {
+    if (level <= 3) return Math.max(340, 400 - (level - 1) * 30);
+    if (level <= 6) return Math.max(260, 320 - (level - 4) * 20);
+    if (level <= 9) return Math.max(180, 240 - (level - 7) * 20);
+    return 150;
+  }
+
+  // 干擾字母數量
+  function getDistractorCount(level) {
+    if (level <= 2) return 2;
+    if (level <= 4) return 3;
+    if (level <= 6) return 4;
+    return 5;
+  }
+
+  // Level → 單字庫難度
+  function getWordLevel(level) {
+    if (level <= 3) return 'elementary';
+    if (level <= 6) return 'middle';
+    if (level <= 9) return 'high';
+    if (level <= 12) return 'toeic600';
+    return 'toeic999';
+  }
+
+  // 每關單字數
+  const WORDS_PER_LEVEL = 5;
+
+  // 單字預覽時間（毫秒）
+  const PREVIEW_DURATION = 3000;
+
+  // 吃錯後無敵時間（毫秒）
+  const INVINCIBLE_DURATION = 1500;
+
+  // 難度模式
+  const DIFFICULTY = {
+    EASY: 'easy',     // 目標字母發光
+    HARD: 'hard',     // 無提示
+  };
+
+  // 控制模式
+  const CONTROL = {
+    SWIPE: 'swipe',
+    DPAD: 'dpad',
+  };
+
+  // 顏色
+  const COLORS = {
+    bgLight: '#a8e6a3',
+    bgDark: '#8fd88a',
+    snakeHead: '#5b6abf',
+    snakeBody: '#4a58a0',
+    snakeEye: '#fff',
+    snakePupil: '#2c3e50',
+    letterBg: '#fff',
+    letterBorder: '#3498db',
+    letterText: '#2c3e50',
+    hudBg: 'rgba(0,0,0,0.75)',
+    hudText: '#fff',
+    heartFull: '#e74c3c',
+    heartEmpty: '#555',
+    comboText: '#f1c40f',
+    glowColor: 'rgba(46,204,113,0.6)',
+  };
+
+  // localStorage key
+  const STORAGE_KEY = 'snake_word_adventure_v1';
+
+  return {
+    GRID, SNAKE, LIVES, WORDS_PER_LEVEL, PREVIEW_DURATION,
+    INVINCIBLE_DURATION, DIFFICULTY, CONTROL, COLORS, STORAGE_KEY,
+    getMoveInterval, getDistractorCount, getWordLevel,
+    get HUD_HEIGHT() { return HUD_HEIGHT; },
+    set HUD_HEIGHT(v) { HUD_HEIGHT = v; },
+  };
+})();
