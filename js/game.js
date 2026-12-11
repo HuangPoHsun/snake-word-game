@@ -46,15 +46,18 @@ const Game = (() => {
   let highScores = {};     // 各難度最高分紀錄
   let isNewRecord = false; // 本局是否破紀錄
   let missedWords = [];    // 本局吃錯或碰撞過的單字清單 [{ word, translation }]
-  let gameMode = 'solo';   // 'solo' | 'vs_ai'
+  let gameMode = 'solo';   // 'solo' | 'listening' | 'vs_ai'
   let rivalMoveTimer = 0;
   let selectedSkin = 'classic';
   let totalWordsLearned = 0;
+  let wrongHistory = [];   // 跨場次錯題紀錄 [{ word, translation }]
+  let movedByKey = false;  // 防止同一週期內按鍵重複觸發連跳兩格
 
   // 設定
   let settings = {
     difficulty: Config.DIFFICULTY.EASY,
     control: Config.CONTROL.SWIPE,
+    muted: false,
   };
 
   function init() {
@@ -177,16 +180,19 @@ const Game = (() => {
     if (state !== STATE.PLAYING) return;
 
     if (invincibleTimer > 0) invincibleTimer -= dt;
+    Powerups.update(dt, gameMode === 'vs_ai');
 
     moveTimer += dt;
-    const interval = Config.getMoveInterval(level);
+    const baseInterval = Config.getMoveInterval(level);
+    const interval = Powerups.isSlowActive() ? Math.floor(baseInterval * 1.45) : baseInterval;
     if (moveTimer >= interval) {
       moveTimer -= interval;
+      movedByKey = false;
       _moveSnake();
     }
 
-    if (gameMode === 'vs_ai' && state === STATE.PLAYING) {
-      const rivalInterval = _getRivalInterval(level, interval);
+    if (gameMode === 'vs_ai' && state === STATE.PLAYING && !Powerups.isFreezeActive()) {
+      const rivalInterval = _getRivalInterval(level, baseInterval);
       rivalMoveTimer += dt;
       if (rivalMoveTimer >= rivalInterval) {
         rivalMoveTimer -= rivalInterval;
@@ -239,11 +245,20 @@ const Game = (() => {
       _handlePlayerCollision();
       return;
     }
+    const pu = Powerups.checkEat(head.x, head.y);
+    if (pu) {
+      Audio.playComboUp();
+      Scene3D.triggerSnakeMood('happy', 700);
+      Scene3D.spawnParticles(head.x, head.y, pu.color, 20);
+    }
+
     const eatResult = Letters.checkEat(head.x, head.y);
 
     if (eatResult === 'correct') {
       Snake.grow();
       Scoring.onCorrectLetter();
+      if (Powerups.isDoubleActive()) Scoring.addBonus(10);
+      if (gameMode === 'listening') Scoring.addBonus(5);
       Scene3D.triggerSnakeMood('happy', 700);
       Scene3D.spawnParticles(head.x, head.y, '#2ecc71', 16);
 
@@ -252,8 +267,14 @@ const Game = (() => {
       if (eatenChar) Audio.speak(eatenChar.toLowerCase());
 
       if (Letters.isWordComplete()) {
-        Scoring.onWordComplete();
-        usedWords.add(Letters.getCurrentWord().word);
+        const doneWord = Letters.getCurrentWord();
+        const bonus = Scoring.onWordComplete();
+        if (Powerups.isDoubleActive()) Scoring.addBonus(bonus);
+        if (gameMode === 'listening') Scoring.addBonus(Math.floor(bonus * 0.5));
+        usedWords.add(doneWord.word);
+        if (selectedWordLevel === 'wrong_review') {
+          wrongHistory = wrongHistory.filter(w => w.word !== doneWord.word);
+        }
         totalWordsLearned++;
         _saveSettings();
         Scene3D.spawnParticles(head.x, head.y, '#f1c40f', 28);
@@ -268,13 +289,8 @@ const Game = (() => {
       Scene3D.triggerSnakeMood('dizzy', 900);
       Scene3D.spawnParticles(head.x, head.y, '#e74c3c', 20);
       _recordMissedWord(Letters.getCurrentWord());
-      Letters.reshufflePositions(Config.getDistractorCount(level));
-      // 蛇回到初始位置，倒數 1 秒再繼續並給予短暫無敵
-      Snake.resetToInit();
+      // 不瞬移回起點、不卡畫面倒數，直接給予短暫無敵閃爍保護並繼續遊玩
       invincibleTimer = Config.INVINCIBLE_DURATION;
-      moveTimer = 0;
-      state = STATE.WRONG_COUNTDOWN;
-      wrongCountdownTimer = 1000;
     }
   }
 
@@ -321,6 +337,7 @@ const Game = (() => {
     missedWords = [];
     usedWords.clear();
     Scoring.reset();
+    Powerups.reset();
     Snake.init();
     Scene3D.setBiome(level);
     Scene3D.setSkin(selectedSkin);
@@ -334,11 +351,16 @@ const Game = (() => {
   }
 
   function _startLevel() {
-    // 漸進挑戰模式依關卡自動提升字庫難度，其餘使用玩家選擇的單字難度
-    const targetLevel = selectedWordLevel === 'progressive'
-      ? Config.getWordLevel(level)
-      : selectedWordLevel;
-    const allWords = Levels.getWords(targetLevel);
+    // 錯題特訓模式直接從 wrongHistory 抽題；漸進模式依關卡自動提升難度
+    let allWords;
+    if (selectedWordLevel === 'wrong_review' && wrongHistory.length > 0) {
+      allWords = Levels.shuffle(wrongHistory);
+    } else {
+      const targetLevel = selectedWordLevel === 'progressive'
+        ? Config.getWordLevel(level)
+        : selectedWordLevel;
+      allWords = Levels.getWords(targetLevel);
+    }
     const available = allWords.filter(w => !usedWords.has(w.word));
     wordQueue = available.slice(0, Config.WORDS_PER_LEVEL);
 
@@ -346,7 +368,10 @@ const Game = (() => {
     if (wordQueue.length < Config.WORDS_PER_LEVEL) {
       const picked = new Set(wordQueue.map(w => w.word));
       usedWords.clear();
-      const refill = Levels.getWords(targetLevel).filter(w => !picked.has(w.word));
+      const refillPool = (selectedWordLevel === 'wrong_review' && wrongHistory.length > 0)
+        ? Levels.shuffle(wrongHistory)
+        : Levels.getWords(selectedWordLevel === 'progressive' ? Config.getWordLevel(level) : selectedWordLevel);
+      const refill = refillPool.filter(w => !picked.has(w.word));
       wordQueue = wordQueue.concat(refill.slice(0, Config.WORDS_PER_LEVEL - wordQueue.length));
     }
 
@@ -410,7 +435,18 @@ const Game = (() => {
   // ── 控制回調 ──
   function _onDirection(dir) {
     if (state !== STATE.PLAYING) return;
+    const prevDir = Snake.getDirection();
     Snake.setDirection(dir);
+    // 若是有效新轉向且尚未在本週期提前移動，立即響應轉彎（不連跳）
+    if (!movedByKey && dir !== prevDir) {
+      const baseInterval = Config.getMoveInterval(level);
+      const interval = Powerups.isSlowActive() ? Math.floor(baseInterval * 1.45) : baseInterval;
+      if (moveTimer > interval * 0.25) {
+        moveTimer = 0;
+        movedByKey = true;
+        _moveSnake();
+      }
+    }
   }
 
   function _onPause() {
@@ -479,13 +515,19 @@ const Game = (() => {
       _processClick(e);
       return;
     }
-    // 暫停按鈕（遊戲中 HUD 區域）
+    // 暫停與重聽按鈕（遊戲中 HUD 區域）
     if (state === STATE.PLAYING) {
       const pos = _getClickPos(e);
       const pauseBtn = UI.getPauseButton();
       if (pauseBtn && _hitTest(pos, pauseBtn)) {
         e.stopImmediatePropagation();  // 阻止 controls.js 把這次點擊當成 confirm 而立刻取消暫停
         _onPause();
+        return;
+      }
+      const speakBtn = UI.getSpeakButton();
+      if (speakBtn && _hitTest(pos, speakBtn)) {
+        e.stopImmediatePropagation();
+        _onSpeak();
       }
     }
   }
@@ -498,6 +540,7 @@ const Game = (() => {
         if (_hitTest(pos, btn)) {
           Audio.playClick();
           if (btn.action === 'start_solo') { gameMode = 'solo'; state = STATE.LEVEL_SELECT; }
+          else if (btn.action === 'start_listening') { gameMode = 'listening'; state = STATE.LEVEL_SELECT; }
           else if (btn.action === 'start_vs_ai') { gameMode = 'vs_ai'; state = STATE.LEVEL_SELECT; }
           else if (btn.action === 'skins') state = STATE.SKIN_SELECT;
           else if (btn.action === 'settings') state = STATE.SETTINGS;
@@ -539,6 +582,9 @@ const Game = (() => {
           else if (btn.action === 'control') {
             settings.control = btn.value;
             Controls.setMode(btn.value);
+          } else if (btn.action === 'mute') {
+            settings.muted = btn.value;
+            Audio.setMuted(settings.muted);
           } else if (btn.action === 'back') {
             _saveSettings();
             state = STATE.MENU;
@@ -559,12 +605,25 @@ const Game = (() => {
       state = STATE.MENU;
     } else if (state === STATE.PAUSE) {
       Audio.playClick();
-      _onPause();  // 用 _onPause 統一處理（含 resumeBgm）
+      const hitBtn = (UI.getPauseButtons() || []).find(btn => _hitTest(pos, btn));
+      if (hitBtn && hitBtn.action === 'menu') {
+        Audio.stopBgm();
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        Powerups.reset();
+        state = STATE.MENU;
+      } else {
+        _onPause();  // 點擊「繼續遊戲」或空白處皆繼續
+      }
     } else if (state === STATE.PLAYING) {
-      // 檢查暫停按鈕
+      // 檢查暫停與重聽按鈕
       const pauseBtn = UI.getPauseButton();
       if (pauseBtn && _hitTest(pos, pauseBtn)) {
         _onPause();
+        return;
+      }
+      const speakBtn = UI.getSpeakButton();
+      if (speakBtn && _hitTest(pos, speakBtn)) {
+        _onSpeak();
       }
     }
   }
@@ -588,39 +647,42 @@ const Game = (() => {
       if (state === STATE.MENU) UI.drawMenu(settings);
       else if (state === STATE.SETTINGS) UI.drawSettings(settings);
       else if (state === STATE.HELP) UI.drawHelp();
-      else if (state === STATE.LEVEL_SELECT) UI.drawLevelSelect();
+      else if (state === STATE.LEVEL_SELECT) UI.drawLevelSelect(wrongHistory.length);
       else if (state === STATE.SKIN_SELECT) UI.drawSkinSelect(selectedSkin, totalWordsLearned);
       return;
     }
 
     // 遊戲畫面
     const shake = UI.getShakeOffset();
-    const interval = Config.getMoveInterval(level);
+    const baseInterval = Config.getMoveInterval(level);
+    const interval = Powerups.isSlowActive() ? Math.floor(baseInterval * 1.45) : baseInterval;
     const interp = (state === STATE.PLAYING)
       ? Math.min(1, moveTimer / interval)
       : 1;
     const vsInfo = gameMode === 'vs_ai' ? { active: true, aiScore: Rival.getScore() } : null;
+    const isListening = gameMode === 'listening';
 
     if (Scene3D.isAvailable()) {
       Scene3D.setVisible(true);
       Scene3D.setMenuMode(false);
       Scene3D.updateLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
+      Scene3D.updatePowerup(Powerups.getItem());
       Scene3D.updateSnake(Snake.getBody(), Snake.getPrevBody(), interp, Snake.getDirection(), invincibleTimer > 0);
-      const rivalInterp = (state === STATE.PLAYING && gameMode === 'vs_ai')
-        ? Math.min(1, rivalMoveTimer / _getRivalInterval(level, interval))
+      const rivalInterp = (state === STATE.PLAYING && gameMode === 'vs_ai' && !Powerups.isFreezeActive())
+        ? Math.min(1, rivalMoveTimer / _getRivalInterval(level, baseInterval))
         : 1;
       Scene3D.updateRival(Rival.getBody(), Rival.getPrevBody(), rivalInterp, Rival.getDirection(), gameMode === 'vs_ai');
       Scene3D.render(dt, shake);
 
       ctx.save();
       ctx.translate(shake.x, shake.y);
-      UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar(), vsInfo);
+      UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar(), vsInfo, isListening);
       ctx.restore();
     } else {
       ctx.save();
       ctx.translate(shake.x, shake.y);
 
-      UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar(), vsInfo);
+      UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar(), vsInfo, isListening);
       UI.drawBoard();
       UI.drawLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
       UI.drawSnake(Snake.getBody(), Snake.getDirection(), invincibleTimer > 0, Snake.getPrevBody(), interp);
@@ -629,7 +691,7 @@ const Game = (() => {
     }
 
     // 覆蓋畫面
-    if (state === STATE.PREVIEW) UI.drawPreview(Letters.getCurrentWord(), previewTimer);
+    if (state === STATE.PREVIEW) UI.drawPreview(Letters.getCurrentWord(), previewTimer, isListening);
     else if (state === STATE.PAUSE) UI.drawPause();
     else if (state === STATE.WORD_COMPLETE) UI.drawWordCompleteOverlay(Letters.getCurrentWord());
     else if (state === STATE.WRONG_COUNTDOWN) UI.drawWrongCountdown(wrongCountdownTimer);
@@ -643,6 +705,11 @@ const Game = (() => {
     if (!wordObj) return;
     if (!missedWords.some(w => w.word === wordObj.word)) {
       missedWords.push({ word: wordObj.word, translation: wordObj.translation });
+    }
+    if (!wrongHistory.some(w => w.word === wordObj.word)) {
+      wrongHistory.unshift({ word: wordObj.word, translation: wordObj.translation });
+      if (wrongHistory.length > 60) wrongHistory.pop();
+      _saveSettings();
     }
   }
 
@@ -664,9 +731,14 @@ const Game = (() => {
         const s = JSON.parse(saved);
         if (s.difficulty) settings.difficulty = s.difficulty;
         if (s.control) settings.control = s.control;
+        if (typeof s.muted === 'boolean') {
+          settings.muted = s.muted;
+          Audio.setMuted(settings.muted);
+        }
         if (s.highScores && typeof s.highScores === 'object') highScores = s.highScores;
         if (s.selectedSkin) selectedSkin = s.selectedSkin;
         if (typeof s.totalWordsLearned === 'number') totalWordsLearned = s.totalWordsLearned;
+        if (Array.isArray(s.wrongHistory)) wrongHistory = s.wrongHistory;
       }
     } catch (e) {}
   }
@@ -678,6 +750,7 @@ const Game = (() => {
         highScores,
         selectedSkin,
         totalWordsLearned,
+        wrongHistory,
       }));
     } catch (e) {}
   }

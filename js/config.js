@@ -30,12 +30,12 @@ const Config = (() => {
   };
 
   // 難度對應（Level → 移動速度、干擾字母數）
-  // 移動間隔 ms/格
+  // 移動間隔 ms/格（調校為流暢不卡頓的節奏）
   function getMoveInterval(level) {
-    if (level <= 3) return Math.max(340, 400 - (level - 1) * 30);
-    if (level <= 6) return Math.max(260, 320 - (level - 4) * 20);
-    if (level <= 9) return Math.max(180, 240 - (level - 7) * 20);
-    return 150;
+    if (level <= 3) return Math.max(220, 260 - (level - 1) * 20);
+    if (level <= 6) return Math.max(175, 205 - (level - 4) * 15);
+    if (level <= 9) return Math.max(145, 165 - (level - 7) * 10);
+    return 130;
   }
 
   // 干擾字母數量

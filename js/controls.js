@@ -65,13 +65,13 @@ const Controls = (() => {
   function _handleKey(e) {
     switch (e.key) {
       case 'ArrowUp': case 'w': case 'W':
-        e.preventDefault(); _onDirection?.('up'); break;
+        e.preventDefault(); if (!e.repeat) _onDirection?.('up'); break;
       case 'ArrowDown': case 's': case 'S':
-        e.preventDefault(); _onDirection?.('down'); break;
+        e.preventDefault(); if (!e.repeat) _onDirection?.('down'); break;
       case 'ArrowLeft': case 'a': case 'A':
-        e.preventDefault(); _onDirection?.('left'); break;
+        e.preventDefault(); if (!e.repeat) _onDirection?.('left'); break;
       case 'ArrowRight': case 'd': case 'D':
-        e.preventDefault(); _onDirection?.('right'); break;
+        e.preventDefault(); if (!e.repeat) _onDirection?.('right'); break;
       case ' ': case 'p': case 'P':
         e.preventDefault(); _onPause?.(); break;
       case 'Enter':

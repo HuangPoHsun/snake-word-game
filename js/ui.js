@@ -17,6 +17,8 @@ const UI = (() => {
   let _levelSelectButtons = [];
   let _skinSelectButtons = [];
   let _pauseButton = null;
+  let _speakButton = null;
+  let _pauseButtons = [];
 
   function init(c, context) {
     canvas = c;
@@ -57,7 +59,7 @@ const UI = (() => {
   // ══════════════════════════════════════
   // HUD 上方狀態列
   // ══════════════════════════════════════
-  function drawHUD(level, lives, word, letterIndex, targetChar, vsInfo = null) {
+  function drawHUD(level, lives, word, letterIndex, targetChar, vsInfo = null, listeningMode = false) {
     const w = _w();
     const h = Config.HUD_HEIGHT;
     const scale = w / 400;
@@ -116,7 +118,7 @@ const UI = (() => {
       ctx.fillText(`×${mult}`, w * 0.75, row1Y);
     }
 
-    // 暫停按鈕（右上角）
+    // 暫停按鈕（右上角）與重聽發音按鈕（其左側）
     const btnSize = 28 * scale;
     const btnX = w - btnSize - pad;
     const btnY = row1Y - btnSize / 2;
@@ -128,6 +130,15 @@ const UI = (() => {
     ctx.textAlign = 'center';
     ctx.fillText('⏸', btnX + btnSize / 2, row1Y);
     _pauseButton = { x: btnX, y: btnY, w: btnSize, h: btnSize };
+
+    const speakX = btnX - btnSize - 6 * scale;
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    _roundRect(speakX, btnY, btnSize, btnSize, 5 * scale);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `${13 * scale}px sans-serif`;
+    ctx.fillText('🔊', speakX + btnSize / 2, row1Y);
+    _speakButton = { x: speakX, y: btnY, w: btnSize, h: btnSize };
 
     // 第二行：單字進度
     if (word) {
@@ -146,6 +157,7 @@ const UI = (() => {
       const startX = (w - totalW) / 2 + charW / 2 + w * 0.05;
       for (let i = 0; i < wordUpper.length; i++) {
         const x = startX + i * charW;
+        const displayChar = (listeningMode && i >= letterIndex) ? '_' : wordUpper[i];
         if (i < letterIndex) {
           ctx.fillStyle = '#2ecc71';
           ctx.font = `bold ${16 * scale}px sans-serif`;
@@ -156,7 +168,18 @@ const UI = (() => {
           ctx.fillStyle = '#555';
           ctx.font = `${16 * scale}px sans-serif`;
         }
-        ctx.fillText(wordUpper[i], x, row2Y);
+        ctx.fillText(displayChar, x, row2Y);
+      }
+
+      // 道具 Buff 標籤（右側）
+      if (typeof Powerups !== 'undefined') {
+        const badges = Powerups.getActiveBadges();
+        if (badges.length > 0) {
+          ctx.fillStyle = '#f1c40f';
+          ctx.font = `bold ${11 * scale}px sans-serif`;
+          ctx.textAlign = 'right';
+          ctx.fillText(badges[0], w - pad, row2Y);
+        }
       }
     }
 
@@ -335,7 +358,7 @@ const UI = (() => {
   // ══════════════════════════════════════
 
   // 單字預覽
-  function drawPreview(word, countdown) {
+  function drawPreview(word, countdown, listeningMode = false) {
     _drawOverlay(0.8);
     const w = _w(), h = _h();
     const cx = w / 2, cy = h / 2;
@@ -344,9 +367,9 @@ const UI = (() => {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    ctx.fillStyle = '#fff';
-    ctx.font = `bold ${36 * scale}px sans-serif`;
-    ctx.fillText(word.word.toUpperCase(), cx, cy - 40 * scale);
+    ctx.fillStyle = listeningMode ? '#3498db' : '#fff';
+    ctx.font = `bold ${(listeningMode ? 28 : 36) * scale}px sans-serif`;
+    ctx.fillText(listeningMode ? '🎧 聽音拼字' : word.word.toUpperCase(), cx, cy - 40 * scale);
 
     ctx.fillStyle = '#f1c40f';
     ctx.font = `${22 * scale}px sans-serif`;
@@ -354,7 +377,10 @@ const UI = (() => {
 
     ctx.fillStyle = '#aaa';
     ctx.font = `${16 * scale}px sans-serif`;
-    ctx.fillText(word.word.toUpperCase().split('').join(' - '), cx, cy + 45 * scale);
+    const hintStr = listeningMode
+      ? word.word.split('').map(() => '_').join(' ')
+      : word.word.toUpperCase().split('').join(' - ');
+    ctx.fillText(hintStr, cx, cy + 45 * scale);
 
     ctx.fillStyle = '#fff';
     ctx.font = `bold ${28 * scale}px sans-serif`;
@@ -370,7 +396,7 @@ const UI = (() => {
 
   // 暫停
   function drawPause() {
-    _drawOverlay(0.7);
+    _drawOverlay(0.75);
     const w = _w(), h = _h();
     const cx = w / 2, cy = h / 2;
     const scale = w / 400;
@@ -380,11 +406,34 @@ const UI = (() => {
 
     ctx.fillStyle = '#fff';
     ctx.font = `bold ${28 * scale}px sans-serif`;
-    ctx.fillText('⏸ 遊戲已暫停', cx, cy - 20 * scale);
+    ctx.fillText('⏸ 遊戲已暫停', cx, cy - 65 * scale);
+
+    const btnW = 200 * scale, btnH = 44 * scale;
+    const btns = [
+      { text: '▶ 繼續遊戲', y: cy - 5 * scale, action: 'resume', color: '#2ecc71' },
+      { text: '🏠 回到主畫面', y: cy + 55 * scale, action: 'menu', color: '#e74c3c' },
+    ];
+
+    _pauseButtons = [];
+    btns.forEach(btn => {
+      ctx.fillStyle = btn.color === '#e74c3c' ? 'rgba(231,76,60,0.16)' : 'rgba(46,204,113,0.16)';
+      _roundRect(cx - btnW / 2, btn.y - btnH / 2, btnW, btnH, 10 * scale);
+      ctx.fill();
+      ctx.strokeStyle = btn.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = `bold ${16 * scale}px sans-serif`;
+      ctx.fillText(btn.text, cx, btn.y);
+      _pauseButtons.push({
+        action: btn.action,
+        x: cx - btnW / 2, y: btn.y - btnH / 2, w: btnW, h: btnH,
+      });
+    });
 
     ctx.fillStyle = '#aaa';
-    ctx.font = `${16 * scale}px sans-serif`;
-    ctx.fillText('按空白鍵或點擊繼續', cx, cy + 25 * scale);
+    ctx.font = `${13 * scale}px sans-serif`;
+    ctx.fillText('按空白鍵或 Enter 繼續', cx, cy + 105 * scale);
 
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
@@ -628,27 +677,32 @@ const UI = (() => {
     ctx.fillText('Snake Word Adventure', cx, y);
     y += 55 * scale;
 
-    // 主按鈕（單人冒險 / AI 對戰 + 造型與設定並排 / 說明）
+    // 主按鈕（單人/聽力並排 + AI 對戰 + 造型/設定並排 + 說明）
     const btnW = 220 * scale, btnH = 46 * scale, btnGap = 56 * scale;
     const btns = [
-      { text: '▶ 單人冒險', y: y, x: cx, w: btnW, action: 'start_solo', color: '#2ecc71' },
+      { text: '▶ 單人冒險', y: y, x: cx - 58 * scale, w: 108 * scale, action: 'start_solo', color: '#2ecc71' },
+      { text: '🎧 聽力盲拼', y: y, x: cx + 58 * scale, w: 108 * scale, action: 'start_listening', color: '#3498db' },
       { text: '⚔️ AI 對戰模式', y: y + btnGap, x: cx, w: btnW, action: 'start_vs_ai', color: '#ff6b35' },
-      { text: '🎨 造型', y: y + btnGap * 2, x: cx - 58 * scale, w: 104 * scale, action: 'skins', color: '#f1c40f' },
-      { text: '⚙ 設定', y: y + btnGap * 2, x: cx + 58 * scale, w: 104 * scale, action: 'settings', color: '#2ecc71' },
+      { text: '🎨 造型', y: y + btnGap * 2, x: cx - 58 * scale, w: 108 * scale, action: 'skins', color: '#f1c40f' },
+      { text: '⚙ 設定', y: y + btnGap * 2, x: cx + 58 * scale, w: 108 * scale, action: 'settings', color: '#2ecc71' },
       { text: '❓ 遊戲說明', y: y + btnGap * 3, x: cx, w: btnW, action: 'help', color: '#2ecc71' },
     ];
 
     btns.forEach(btn => {
-      ctx.fillStyle = btn.color === '#ff6b35'
-        ? 'rgba(255,107,53,0.16)'
-        : (btn.color === '#f1c40f' ? 'rgba(241,196,15,0.14)' : 'rgba(46,204,113,0.12)');
+      const fillMap = {
+        '#ff6b35': 'rgba(255,107,53,0.16)',
+        '#f1c40f': 'rgba(241,196,15,0.14)',
+        '#3498db': 'rgba(52,152,219,0.16)',
+        '#2ecc71': 'rgba(46,204,113,0.12)',
+      };
+      ctx.fillStyle = fillMap[btn.color] || 'rgba(46,204,113,0.12)';
       _roundRect(btn.x - btn.w / 2, btn.y - btnH / 2, btn.w, btnH, 12 * scale);
       ctx.fill();
       ctx.strokeStyle = btn.color;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#fff';
-      ctx.font = `bold ${16 * scale}px sans-serif`;
+      ctx.font = `bold ${(btn.w < 150 * scale ? 14 : 16) * scale}px sans-serif`;
       ctx.fillText(btn.text, btn.x, btn.y);
     });
 
@@ -702,53 +756,62 @@ const UI = (() => {
   // ══════════════════════════════════════
   // 單字難度選擇
   // ══════════════════════════════════════
-  function drawLevelSelect() {
+  function drawLevelSelect(wrongHistoryCount = 0) {
     const w = _w(), h = _h();
     _drawMenuBackdrop(w, h);
 
     const cx = w / 2;
     const scale = w / 400;
-    let y = 55 * scale;
+    let y = 45 * scale;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     ctx.fillStyle = '#2ecc71';
-    ctx.font = `bold ${24 * scale}px sans-serif`;
+    ctx.font = `bold ${22 * scale}px sans-serif`;
     ctx.fillText('📚 選擇單字難度', cx, y);
-    y += 50 * scale;
+    y += 42 * scale;
 
-    const btnW = 260 * scale, btnH = 50 * scale, gap = 12 * scale;
+    const btnW = 260 * scale, btnH = 44 * scale, gap = 9 * scale;
     const levels = [
-      { text: '🚀 漸進挑戰', sub: '隨關卡從國小升至多益', value: 'progressive', color: '#1abc9c' },
-      { text: '🌱 國小單字', sub: '基礎日常・323 題', value: 'elementary', color: '#2ecc71' },
-      { text: '📖 國中單字', sub: '進階生活・326 題', value: 'middle', color: '#3498db' },
-      { text: '🎓 高中單字', sub: '核心字彙・360 題', value: 'high', color: '#e67e22' },
-      { text: '💼 多益 600', sub: '商務職場・360 題', value: 'toeic600', color: '#9b59b6' },
-      { text: '🏆 多益 999', sub: '高階商管・309 題', value: 'toeic999', color: '#e74c3c' },
+      { text: '🚀 漸進挑戰', sub: '隨關卡從國小升至多益', value: 'progressive', color: '#1abc9c', enabled: true },
+      { text: '🌱 國小單字', sub: '基礎日常・323 題', value: 'elementary', color: '#2ecc71', enabled: true },
+      { text: '📖 國中單字', sub: '進階生活・326 題', value: 'middle', color: '#3498db', enabled: true },
+      { text: '🎓 高中單字', sub: '核心字彙・360 題', value: 'high', color: '#e67e22', enabled: true },
+      { text: '💼 多益 600', sub: '商務職場・360 題', value: 'toeic600', color: '#9b59b6', enabled: true },
+      { text: '🏆 多益 999', sub: '高階商管・309 題', value: 'toeic999', color: '#e74c3c', enabled: true },
+      {
+        text: '📝 錯題特訓',
+        sub: wrongHistoryCount > 0 ? `複習錯題・目前 ${wrongHistoryCount} 題` : '目前尚無錯題紀錄',
+        value: 'wrong_review',
+        color: wrongHistoryCount > 0 ? '#f1c40f' : '#555',
+        enabled: wrongHistoryCount > 0,
+      },
     ];
 
     _levelSelectButtons = [];
     levels.forEach(lv => {
-      ctx.fillStyle = `${lv.color}15`;
+      ctx.fillStyle = lv.enabled ? `${lv.color}15` : 'rgba(0,0,0,0.2)';
       _roundRect(cx - btnW / 2, y - btnH / 2, btnW, btnH, 10 * scale);
       ctx.fill();
       ctx.strokeStyle = lv.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = lv.enabled ? 2 : 1;
       ctx.stroke();
 
-      ctx.fillStyle = '#fff';
-      ctx.font = `bold ${16 * scale}px sans-serif`;
+      ctx.fillStyle = lv.enabled ? '#fff' : '#777';
+      ctx.font = `bold ${15 * scale}px sans-serif`;
       ctx.fillText(lv.text, cx, y - 8 * scale);
 
-      ctx.fillStyle = '#999';
+      ctx.fillStyle = lv.enabled ? '#aaa' : '#666';
       ctx.font = `${11 * scale}px sans-serif`;
-      ctx.fillText(lv.sub, cx, y + 12 * scale);
+      ctx.fillText(lv.sub, cx, y + 11 * scale);
 
-      _levelSelectButtons.push({
-        action: 'select', value: lv.value,
-        x: cx - btnW / 2, y: y - btnH / 2, w: btnW, h: btnH,
-      });
+      if (lv.enabled) {
+        _levelSelectButtons.push({
+          action: 'select', value: lv.value,
+          x: cx - btnW / 2, y: y - btnH / 2, w: btnW, h: btnH,
+        });
+      }
       y += btnH + gap;
     });
 
@@ -919,7 +982,31 @@ const UI = (() => {
       ctx.fillText(opt.text, ox + optW / 2, y);
       _settingsButtons.push({ action: 'control', value: opt.value, x: ox, y: y - optH / 2, w: optW, h: optH });
     });
-    y += 70 * scale;
+    y += 58 * scale;
+
+    ctx.fillStyle = '#aaa';
+    ctx.font = `${16 * scale}px sans-serif`;
+    ctx.fillText('聲音設定', cx, y);
+    y += 35 * scale;
+
+    const muteOpts = [
+      { text: '🔊 開啟', value: false },
+      { text: '🔇 靜音', value: true },
+    ];
+    muteOpts.forEach((opt, i) => {
+      const ox = cx + (i === 0 ? -(optW + gap / 2) : gap / 2);
+      const isActive = Boolean(settings.muted) === opt.value;
+      ctx.fillStyle = isActive ? 'rgba(46,204,113,0.3)' : 'rgba(255,255,255,0.05)';
+      _roundRect(ox, y - optH / 2, optW, optH, 8 * scale);
+      ctx.fill();
+      ctx.strokeStyle = isActive ? '#2ecc71' : '#555';
+      ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = isActive ? '#2ecc71' : '#999';
+      ctx.font = `bold ${15 * scale}px sans-serif`;
+      ctx.fillText(opt.text, ox + optW / 2, y);
+      _settingsButtons.push({ action: 'mute', value: opt.value, x: ox, y: y - optH / 2, w: optW, h: optH });
+    });
+    y += 65 * scale;
 
     const backW = 160 * scale, backH = 42 * scale;
     ctx.fillStyle = 'rgba(46,204,113,0.12)';
@@ -1016,6 +1103,8 @@ const UI = (() => {
   function getLevelSelectButtons() { return _levelSelectButtons; }
   function getSkinSelectButtons() { return _skinSelectButtons; }
   function getPauseButton() { return _pauseButton; }
+  function getSpeakButton() { return _speakButton; }
+  function getPauseButtons() { return _pauseButtons; }
 
   return {
     init, drawHUD, drawBoard, drawSnake, drawLetters,
@@ -1023,6 +1112,6 @@ const UI = (() => {
     drawMenu, drawLevelSelect, drawSkinSelect, drawSettings, drawHelp,
     triggerShake, getShakeOffset,
     getMenuButtons, getSettingsButtons, getHelpBackButton,
-    getLevelSelectButtons, getSkinSelectButtons, getPauseButton,
+    getLevelSelectButtons, getSkinSelectButtons, getPauseButton, getSpeakButton, getPauseButtons,
   };
 })();

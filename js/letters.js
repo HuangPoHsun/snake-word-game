@@ -92,7 +92,14 @@ const Letters = (() => {
       letterIndex++;
       return 'correct';
     } else {
-      // 吃錯（干擾字母或不是當前目標字母）
+      // 吃錯：干擾字母直接移除，尚未輪到的正確字母移往其他空位（避免卡死或中斷節奏）
+      if (!tile.isCorrect) {
+        tiles = tiles.filter(t => t !== tile);
+      } else {
+        const pos = _randomFreeCell();
+        tile.x = pos.x;
+        tile.y = pos.y;
+      }
       return 'wrong';
     }
   }

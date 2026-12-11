@@ -59,6 +59,11 @@ const Scoring = (() => {
     combo = 0;
   }
 
+  // 額外加分（道具雙倍等，不影響 combo 與完成數）
+  function addBonus(pts) {
+    score += pts;
+  }
+
   function getScore() { return score; }
   function getCombo() { return combo; }
   function getMaxCombo() { return maxCombo; }
@@ -67,7 +72,7 @@ const Scoring = (() => {
   return {
     reset, getMultiplier,
     onCorrectLetter, onWordComplete, onLevelClear,
-    onWrongLetter, onCollision,
+    onWrongLetter, onCollision, addBonus,
     getScore, getCombo, getMaxCombo, getWordsCompleted,
   };
 })();

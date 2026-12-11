@@ -30,6 +30,12 @@ const Audio = (() => {
     if (_muted && window.speechSynthesis) window.speechSynthesis.cancel();
     return _muted;
   }
+  function setMuted(m) {
+    _muted = !!m;
+    if (_bgmAudioEl) _bgmAudioEl.volume = _muted ? 0 : _bgmVolume;
+    if (_muted && window.speechSynthesis) window.speechSynthesis.cancel();
+    return _muted;
+  }
   function isMuted() { return _muted; }
   function setSfxVolume(v) { _sfxVolume = v; }
   function setBgmVolume(v) {
@@ -346,7 +352,7 @@ const Audio = (() => {
     playComboUp, playLevelClear, playGameOver, playClick,
     playBgm, stopBgm, pauseBgm, resumeBgm,
     initVoices, speak, speakChinese, speakWithChinese,
-    toggleMute, isMuted, setSfxVolume, setBgmVolume,
+    toggleMute, setMuted, isMuted, setSfxVolume, setBgmVolume,
     getCtx,
   };
 })();

@@ -33,6 +33,9 @@ const Scene3D = (() => {
   let rivalSegMeshes = [];
   let letterGroup = null;
   let letterMeshes = [];
+  let powerupGroup = null;
+  let powerupMesh = null;
+  let powerupRing = null;
   let particleGroup = null;
   let particles = [];
 
@@ -145,6 +148,8 @@ const Scene3D = (() => {
 
       letterGroup = new THREE.Group();
       scene.add(letterGroup);
+
+      _buildPowerupNode();
 
       particleGroup = new THREE.Group();
       scene.add(particleGroup);
@@ -452,6 +457,37 @@ const Scene3D = (() => {
     rivalGroup.add(rivalHeadGroup);
   }
 
+  function _buildPowerupNode() {
+    powerupGroup = new THREE.Group();
+    powerupGroup.visible = false;
+
+    const gemGeo = new THREE.OctahedronGeometry(0.38, 0);
+    const gemMat = new THREE.MeshStandardMaterial({
+      color: '#f1c40f',
+      emissive: '#f1c40f',
+      emissiveIntensity: 0.4,
+      roughness: 0.2,
+      metalness: 0.3,
+    });
+    powerupMesh = new THREE.Mesh(gemGeo, gemMat);
+    powerupMesh.position.y = 0.55;
+    powerupMesh.castShadow = true;
+    powerupGroup.add(powerupMesh);
+
+    const rMat = new THREE.MeshBasicMaterial({
+      color: '#f1c40f',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.7,
+    });
+    powerupRing = new THREE.Mesh(ringGeo, rMat);
+    powerupRing.rotation.x = -Math.PI / 2;
+    powerupRing.position.y = 0.04;
+    powerupGroup.add(powerupRing);
+
+    scene.add(powerupGroup);
+  }
+
   function _getLetterTexture(char, isTarget) {
     const key = `${char}|${isTarget ? 1 : 0}`;
     if (letterTexCache.has(key)) return letterTexCache.get(key);
@@ -538,6 +574,7 @@ const Scene3D = (() => {
     menuMode = isMenu;
     if (snakeGroup) snakeGroup.visible = !isMenu || showPreviewSnake;
     if (rivalGroup && isMenu) rivalGroup.visible = false;
+    if (powerupGroup && isMenu) powerupGroup.visible = false;
     if (letterGroup) letterGroup.visible = !isMenu;
   }
 
@@ -721,6 +758,22 @@ const Scene3D = (() => {
     }
   }
 
+  function updatePowerup(item) {
+    if (!available || !powerupGroup) return;
+    if (!item) {
+      powerupGroup.visible = false;
+      return;
+    }
+    const blinkHide = item.ttl < 2500 && Math.floor(Date.now() / 120) % 2 === 0;
+    powerupGroup.visible = !blinkHide;
+    const w = _gridToWorld(item.x, item.y);
+    powerupGroup.position.set(w.x, 0, w.z);
+    const col = Powerups.TYPES[item.type]?.color || '#f1c40f';
+    powerupMesh.material.color.set(col);
+    powerupMesh.material.emissive.set(col);
+    powerupRing.material.color.set(col);
+  }
+
   function spawnParticles(gx, gy, colorHex, count = 18) {
     if (!available) return;
     const w = _gridToWorld(gx, gy);
@@ -768,6 +821,14 @@ const Scene3D = (() => {
         item.pointer.position.y = 1.32 + Math.sin(animTime * 6) * 0.14;
         item.pointer.rotation.y = animTime * 2.5;
       }
+    }
+
+    // 道具寶石旋轉與浮動
+    if (powerupGroup && powerupGroup.visible) {
+      powerupMesh.position.y = 0.55 + Math.sin(animTime * 4) * 0.1;
+      powerupMesh.rotation.y = animTime * 2.5;
+      const pScale = 1 + Math.sin(animTime * 6) * 0.15;
+      powerupRing.scale.setScalar(pScale);
     }
 
     // 粒子更新
@@ -820,6 +881,6 @@ const Scene3D = (() => {
 
   return {
     init, isAvailable, resize, setVisible, setMenuMode, setBiome, setSkin,
-    triggerSnakeMood, updateSnake, updateRival, updateLetters, spawnParticles, render,
+    triggerSnakeMood, updateSnake, updateRival, updateLetters, updatePowerup, spawnParticles, render,
   };
 })();
