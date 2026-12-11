@@ -36,7 +36,18 @@ html, body {
 }
 
 #gameCanvas {
+  position: relative;
+  z-index: 2;
   display: block;
   max-width: 100%;
   max-height: 100vh;
+}
+
+#threeCanvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  display: block;
 }

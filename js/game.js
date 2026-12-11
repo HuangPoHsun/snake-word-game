@@ -56,6 +56,7 @@ const Game = (() => {
     canvas = document.getElementById('gameCanvas');
     ctx = canvas.getContext('2d');
 
+    Scene3D.init();
     _resize();
     window.addEventListener('resize', _resize);
 
@@ -103,6 +104,8 @@ const Game = (() => {
 
     // 縮放 context 讓繪圖程式碼不需要管 dpr
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    Scene3D.resize(logicalW, logicalH);
   }
 
   // 取得邏輯尺寸（給 UI 用）
@@ -115,7 +118,7 @@ const Game = (() => {
     const dt = timestamp - lastTime;
     lastTime = timestamp;
     _update(dt);
-    _render();
+    _render(dt);
     requestAnimationFrame(_loop);
   }
 
@@ -182,6 +185,8 @@ const Game = (() => {
       Scoring.onCollision();
       Audio.playCollision();
       UI.triggerShake();
+      Scene3D.triggerSnakeMood('dizzy', 900);
+      Scene3D.spawnParticles(Snake.getHead().x, Snake.getHead().y, '#e74c3c', 22);
 
       if (lives <= 0) {
         state = STATE.GAME_OVER;
@@ -206,6 +211,8 @@ const Game = (() => {
     if (eatResult === 'correct') {
       Snake.grow();
       Scoring.onCorrectLetter();
+      Scene3D.triggerSnakeMood('happy', 700);
+      Scene3D.spawnParticles(head.x, head.y, '#2ecc71', 16);
 
       // 念出剛吃到的字母（用小寫避免 TTS 念成 "capital X"）
       const eatenChar = Letters.getCurrentWord().word[Letters.getLetterIndex() - 1];
@@ -213,6 +220,7 @@ const Game = (() => {
 
       if (Letters.isWordComplete()) {
         Scoring.onWordComplete();
+        Scene3D.spawnParticles(head.x, head.y, '#f1c40f', 28);
         // 延遲進入拼讀模式，等最後一個字母念完（由 _update 計時轉換，避免 setTimeout 狀態競爭）
         state = STATE.WORD_COMPLETE;
         wordCompleteTimer = 1200;
@@ -221,6 +229,8 @@ const Game = (() => {
       Scoring.onWrongLetter();
       Audio.playWrong();
       UI.triggerShake();
+      Scene3D.triggerSnakeMood('dizzy', 900);
+      Scene3D.spawnParticles(head.x, head.y, '#e74c3c', 20);
       _recordMissedWord(Letters.getCurrentWord());
       Letters.reshufflePositions(Config.getDistractorCount(level));
       // 蛇回到初始位置，倒數 1 秒再繼續並給予短暫無敵
@@ -475,30 +485,52 @@ const Game = (() => {
   }
 
   // ── 渲染 ──
-  function _render() {
+  function _render(dt = 16) {
     const lw = _logicalW();
     const lh = _logicalH();
     ctx.clearRect(0, 0, lw, lh);
 
-    if (state === STATE.MENU) { UI.drawMenu(settings); return; }
-    if (state === STATE.SETTINGS) { UI.drawSettings(settings); return; }
-    if (state === STATE.HELP) { UI.drawHelp(); return; }
-    if (state === STATE.LEVEL_SELECT) { UI.drawLevelSelect(); return; }
+    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT].includes(state)) {
+      if (Scene3D.isAvailable()) {
+        Scene3D.setVisible(true);
+        Scene3D.setMenuMode(true);
+        Scene3D.render(dt, { x: 0, y: 0 });
+      }
+      if (state === STATE.MENU) UI.drawMenu(settings);
+      else if (state === STATE.SETTINGS) UI.drawSettings(settings);
+      else if (state === STATE.HELP) UI.drawHelp();
+      else if (state === STATE.LEVEL_SELECT) UI.drawLevelSelect();
+      return;
+    }
 
     // 遊戲畫面
     const shake = UI.getShakeOffset();
-    ctx.save();
-    ctx.translate(shake.x, shake.y);
-
-    UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar());
-    UI.drawBoard();
-    UI.drawLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
     const interp = (state === STATE.PLAYING)
       ? Math.min(1, moveTimer / Config.getMoveInterval(level))
       : 1;
-    UI.drawSnake(Snake.getBody(), Snake.getDirection(), invincibleTimer > 0, Snake.getPrevBody(), interp);
 
-    ctx.restore();
+    if (Scene3D.isAvailable()) {
+      Scene3D.setVisible(true);
+      Scene3D.setMenuMode(false);
+      Scene3D.updateLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
+      Scene3D.updateSnake(Snake.getBody(), Snake.getPrevBody(), interp, Snake.getDirection(), invincibleTimer > 0);
+      Scene3D.render(dt, shake);
+
+      ctx.save();
+      ctx.translate(shake.x, shake.y);
+      UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar());
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.translate(shake.x, shake.y);
+
+      UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar());
+      UI.drawBoard();
+      UI.drawLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
+      UI.drawSnake(Snake.getBody(), Snake.getDirection(), invincibleTimer > 0, Snake.getPrevBody(), interp);
+
+      ctx.restore();
+    }
 
     // 覆蓋畫面
     if (state === STATE.PREVIEW) UI.drawPreview(Letters.getCurrentWord(), previewTimer);

@@ -61,9 +61,19 @@ const UI = (() => {
     const h = Config.HUD_HEIGHT;
     const scale = w / 400;
 
-    // 背景
-    ctx.fillStyle = Config.COLORS.hudBg;
-    ctx.fillRect(0, 0, w, h);
+    // 背景（3D 模式下使用浮動圓角毛玻璃膠囊，2D 模式維持滿版）
+    if (typeof Scene3D !== 'undefined' && Scene3D.isAvailable()) {
+      const m = 6 * scale;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.74)';
+      _roundRect(m, m, w - m * 2, h - m * 2, 14 * scale);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = Config.COLORS.hudBg;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     const pad = 10 * scale;
     ctx.textBaseline = 'middle';
@@ -564,10 +574,16 @@ const UI = (() => {
   // ══════════════════════════════════════
   // 主選單
   // ══════════════════════════════════════
+  function _drawMenuBackdrop(w, h) {
+    ctx.fillStyle = (typeof Scene3D !== 'undefined' && Scene3D.isAvailable())
+      ? 'rgba(15, 23, 42, 0.76)'
+      : '#1a1a2e';
+    ctx.fillRect(0, 0, w, h);
+  }
+
   function drawMenu() {
     const w = _w(), h = _h();
-    ctx.fillStyle = '#1a1a2e';
-    ctx.fillRect(0, 0, w, h);
+    _drawMenuBackdrop(w, h);
 
     const cx = w / 2;
     const scale = w / 400;
@@ -660,8 +676,7 @@ const UI = (() => {
   // ══════════════════════════════════════
   function drawLevelSelect() {
     const w = _w(), h = _h();
-    ctx.fillStyle = '#1a1a2e';
-    ctx.fillRect(0, 0, w, h);
+    _drawMenuBackdrop(w, h);
 
     const cx = w / 2;
     const scale = w / 400;
@@ -732,8 +747,7 @@ const UI = (() => {
   // ══════════════════════════════════════
   function drawSettings(settings) {
     const w = _w(), h = _h();
-    ctx.fillStyle = '#1a1a2e';
-    ctx.fillRect(0, 0, w, h);
+    _drawMenuBackdrop(w, h);
 
     const cx = w / 2;
     const scale = w / 400;
@@ -817,8 +831,7 @@ const UI = (() => {
   // ══════════════════════════════════════
   function drawHelp() {
     const w = _w(), h = _h();
-    ctx.fillStyle = '#1a1a2e';
-    ctx.fillRect(0, 0, w, h);
+    _drawMenuBackdrop(w, h);
 
     const cx = w / 2;
     const scale = w / 400;
