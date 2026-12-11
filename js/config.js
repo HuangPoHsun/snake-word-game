@@ -95,12 +95,20 @@ const Config = (() => {
     glowColor: 'rgba(46,204,113,0.6)',
   };
 
+  // 蛇蛇造型定義（依累計學會單字數解鎖）
+  const SKINS = [
+    { id: 'classic', name: '💙 冒險藍蛇', unlockWords: 0,  head: '#4f7cff', bodyA: '#3b62d9', bodyB: '#5e88ff' },
+    { id: 'emerald', name: '💚 森林青蛇', unlockWords: 5,  head: '#2ecc71', bodyA: '#27ae60', bodyB: '#58d68d' },
+    { id: 'panda',   name: '🐼 熊貓蛇',   unlockWords: 15, head: '#f5f6fa', bodyA: '#2f3640', bodyB: '#f5f6fa' },
+    { id: 'golden',  name: '👑 黃金龍蛇', unlockWords: 30, head: '#f1c40f', bodyA: '#f39c12', bodyB: '#f9e79f' },
+  ];
+
   // localStorage key
   const STORAGE_KEY = 'snake_word_adventure_v1';
 
   return {
     GRID, SNAKE, LIVES, WORDS_PER_LEVEL, PREVIEW_DURATION,
-    INVINCIBLE_DURATION, DIFFICULTY, CONTROL, COLORS, STORAGE_KEY,
+    INVINCIBLE_DURATION, DIFFICULTY, CONTROL, COLORS, SKINS, STORAGE_KEY,
     getMoveInterval, getDistractorCount, getWordLevel,
     get HUD_HEIGHT() { return HUD_HEIGHT; },
     set HUD_HEIGHT(v) { HUD_HEIGHT = v; },

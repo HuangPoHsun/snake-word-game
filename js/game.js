@@ -17,6 +17,7 @@ const Game = (() => {
     SETTINGS: 'settings',
     HELP: 'help',
     LEVEL_SELECT: 'level_select',  // 單字難度選擇
+    SKIN_SELECT: 'skin_select',    // 蛇蛇造型選擇
     PREVIEW: 'preview',
     PLAYING: 'playing',
     PAUSE: 'pause',
@@ -47,6 +48,8 @@ const Game = (() => {
   let missedWords = [];    // 本局吃錯或碰撞過的單字清單 [{ word, translation }]
   let gameMode = 'solo';   // 'solo' | 'vs_ai'
   let rivalMoveTimer = 0;
+  let selectedSkin = 'classic';
+  let totalWordsLearned = 0;
 
   // 設定
   let settings = {
@@ -66,6 +69,8 @@ const Game = (() => {
     Audio.initVoices();
     Audio.preload();
     _loadSettings();
+    Scene3D.setSkin(selectedSkin);
+    Scene3D.setBiome(1);
 
     canvas.addEventListener('click', _handleClick);
     canvas.addEventListener('touchend', _handleTouchClick);
@@ -151,6 +156,7 @@ const Game = (() => {
       levelClearTimer -= dt;
       if (levelClearTimer <= 0) {
         level++;
+        Scene3D.setBiome(level);
         Snake.resetToInit();
         if (gameMode === 'vs_ai') Rival.init();
         _startLevel();
@@ -247,6 +253,9 @@ const Game = (() => {
 
       if (Letters.isWordComplete()) {
         Scoring.onWordComplete();
+        usedWords.add(Letters.getCurrentWord().word);
+        totalWordsLearned++;
+        _saveSettings();
         Scene3D.spawnParticles(head.x, head.y, '#f1c40f', 28);
         // 延遲進入拼讀模式，等最後一個字母念完（由 _update 計時轉換，避免 setTimeout 狀態競爭）
         state = STATE.WORD_COMPLETE;
@@ -313,6 +322,8 @@ const Game = (() => {
     usedWords.clear();
     Scoring.reset();
     Snake.init();
+    Scene3D.setBiome(level);
+    Scene3D.setSkin(selectedSkin);
     if (gameMode === 'vs_ai') {
       Rival.resetStats();
       Rival.init();
@@ -331,12 +342,14 @@ const Game = (() => {
     const available = allWords.filter(w => !usedWords.has(w.word));
     wordQueue = available.slice(0, Config.WORDS_PER_LEVEL);
 
+    // 若未答對過的單字不足一關，優先出完剩餘新字，再重置已答對紀錄補齊
     if (wordQueue.length < Config.WORDS_PER_LEVEL) {
+      const picked = new Set(wordQueue.map(w => w.word));
       usedWords.clear();
-      wordQueue = Levels.getWords(targetLevel).slice(0, Config.WORDS_PER_LEVEL);
+      const refill = Levels.getWords(targetLevel).filter(w => !picked.has(w.word));
+      wordQueue = wordQueue.concat(refill.slice(0, Config.WORDS_PER_LEVEL - wordQueue.length));
     }
 
-    wordQueue.forEach(w => usedWords.add(w.word));
     _showNextWord();
   }
 
@@ -461,7 +474,7 @@ const Game = (() => {
   function _handleTouchClick(e) {
     _lastTouchTime = Date.now();
     e.preventDefault();  // 阻止合成 click（雙保險）
-    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT, STATE.PREVIEW, STATE.GAME_OVER, STATE.PAUSE].includes(state)) {
+    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT, STATE.SKIN_SELECT, STATE.PREVIEW, STATE.GAME_OVER, STATE.PAUSE].includes(state)) {
       e.stopImmediatePropagation();  // 阻止 controls.js 的 touchend handler 繼續跑（避免 _onConfirm 把 PAUSE 切回 PLAYING）
       _processClick(e);
       return;
@@ -486,6 +499,7 @@ const Game = (() => {
           Audio.playClick();
           if (btn.action === 'start_solo') { gameMode = 'solo'; state = STATE.LEVEL_SELECT; }
           else if (btn.action === 'start_vs_ai') { gameMode = 'vs_ai'; state = STATE.LEVEL_SELECT; }
+          else if (btn.action === 'skins') state = STATE.SKIN_SELECT;
           else if (btn.action === 'settings') state = STATE.SETTINGS;
           else if (btn.action === 'help') state = STATE.HELP;
           else if (btn.action === 'home') window.location.href = 'https://nickblog.space';
@@ -501,6 +515,19 @@ const Game = (() => {
           } else {
             selectedWordLevel = btn.value;
             _startGame();
+          }
+        }
+      });
+    } else if (state === STATE.SKIN_SELECT) {
+      (UI.getSkinSelectButtons() || []).forEach(btn => {
+        if (_hitTest(pos, btn)) {
+          Audio.playClick();
+          if (btn.action === 'back') {
+            state = STATE.MENU;
+          } else if (btn.action === 'select' && btn.unlocked) {
+            selectedSkin = btn.value;
+            Scene3D.setSkin(selectedSkin);
+            _saveSettings();
           }
         }
       });
@@ -548,16 +575,21 @@ const Game = (() => {
     const lh = _logicalH();
     ctx.clearRect(0, 0, lw, lh);
 
-    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT].includes(state)) {
+    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT, STATE.SKIN_SELECT].includes(state)) {
       if (Scene3D.isAvailable()) {
         Scene3D.setVisible(true);
-        Scene3D.setMenuMode(true);
+        const showPreview = state === STATE.SKIN_SELECT;
+        Scene3D.setMenuMode(true, showPreview);
+        if (showPreview) {
+          Scene3D.updateSnake([{ x: 6, y: 9 }, { x: 6, y: 8 }, { x: 6, y: 7 }], null, 1, 'down', false);
+        }
         Scene3D.render(dt, { x: 0, y: 0 });
       }
       if (state === STATE.MENU) UI.drawMenu(settings);
       else if (state === STATE.SETTINGS) UI.drawSettings(settings);
       else if (state === STATE.HELP) UI.drawHelp();
       else if (state === STATE.LEVEL_SELECT) UI.drawLevelSelect();
+      else if (state === STATE.SKIN_SELECT) UI.drawSkinSelect(selectedSkin, totalWordsLearned);
       return;
     }
 
@@ -633,6 +665,8 @@ const Game = (() => {
         if (s.difficulty) settings.difficulty = s.difficulty;
         if (s.control) settings.control = s.control;
         if (s.highScores && typeof s.highScores === 'object') highScores = s.highScores;
+        if (s.selectedSkin) selectedSkin = s.selectedSkin;
+        if (typeof s.totalWordsLearned === 'number') totalWordsLearned = s.totalWordsLearned;
       }
     } catch (e) {}
   }
@@ -642,6 +676,8 @@ const Game = (() => {
       localStorage.setItem(Config.STORAGE_KEY, JSON.stringify({
         ...settings,
         highScores,
+        selectedSkin,
+        totalWordsLearned,
       }));
     } catch (e) {}
   }

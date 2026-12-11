@@ -15,6 +15,7 @@ const UI = (() => {
   let _settingsButtons = [];
   let _helpBackButton = null;
   let _levelSelectButtons = [];
+  let _skinSelectButtons = [];
   let _pauseButton = null;
 
   function init(c, context) {
@@ -627,25 +628,28 @@ const UI = (() => {
     ctx.fillText('Snake Word Adventure', cx, y);
     y += 55 * scale;
 
-    // 主按鈕（單人冒險 / AI 對戰 + 設定 / 說明）
+    // 主按鈕（單人冒險 / AI 對戰 + 造型與設定並排 / 說明）
     const btnW = 220 * scale, btnH = 46 * scale, btnGap = 56 * scale;
     const btns = [
-      { text: '▶ 單人冒險', y: y, action: 'start_solo', color: '#2ecc71' },
-      { text: '⚔️ AI 對戰模式', y: y + btnGap, action: 'start_vs_ai', color: '#ff6b35' },
-      { text: '⚙ 設定', y: y + btnGap * 2, action: 'settings', color: '#2ecc71' },
-      { text: '❓ 遊戲說明', y: y + btnGap * 3, action: 'help', color: '#2ecc71' },
+      { text: '▶ 單人冒險', y: y, x: cx, w: btnW, action: 'start_solo', color: '#2ecc71' },
+      { text: '⚔️ AI 對戰模式', y: y + btnGap, x: cx, w: btnW, action: 'start_vs_ai', color: '#ff6b35' },
+      { text: '🎨 造型', y: y + btnGap * 2, x: cx - 58 * scale, w: 104 * scale, action: 'skins', color: '#f1c40f' },
+      { text: '⚙ 設定', y: y + btnGap * 2, x: cx + 58 * scale, w: 104 * scale, action: 'settings', color: '#2ecc71' },
+      { text: '❓ 遊戲說明', y: y + btnGap * 3, x: cx, w: btnW, action: 'help', color: '#2ecc71' },
     ];
 
     btns.forEach(btn => {
-      ctx.fillStyle = btn.color === '#ff6b35' ? 'rgba(255,107,53,0.16)' : 'rgba(46,204,113,0.12)';
-      _roundRect(cx - btnW / 2, btn.y - btnH / 2, btnW, btnH, 12 * scale);
+      ctx.fillStyle = btn.color === '#ff6b35'
+        ? 'rgba(255,107,53,0.16)'
+        : (btn.color === '#f1c40f' ? 'rgba(241,196,15,0.14)' : 'rgba(46,204,113,0.12)');
+      _roundRect(btn.x - btn.w / 2, btn.y - btnH / 2, btn.w, btnH, 12 * scale);
       ctx.fill();
       ctx.strokeStyle = btn.color;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#fff';
-      ctx.font = `bold ${17 * scale}px sans-serif`;
-      ctx.fillText(btn.text, cx, btn.y);
+      ctx.font = `bold ${16 * scale}px sans-serif`;
+      ctx.fillText(btn.text, btn.x, btn.y);
     });
 
     // 底部功能列：回首頁
@@ -681,7 +685,7 @@ const UI = (() => {
     // 記錄所有按鈕位置
     _menuButtons = btns.map(b => ({
       action: b.action,
-      x: cx - btnW / 2, y: b.y - btnH / 2, w: btnW, h: btnH,
+      x: b.x - b.w / 2, y: b.y - btnH / 2, w: b.w, h: btnH,
     }));
     footBtns.forEach((btn, i) => {
       const bx = footStartX + i * (smallBtnW + smallGap);
@@ -717,11 +721,11 @@ const UI = (() => {
     const btnW = 260 * scale, btnH = 50 * scale, gap = 12 * scale;
     const levels = [
       { text: '🚀 漸進挑戰', sub: '隨關卡從國小升至多益', value: 'progressive', color: '#1abc9c' },
-      { text: '🌱 國小單字', sub: '3~7 字母・150 題', value: 'elementary', color: '#2ecc71' },
-      { text: '📖 國中單字', sub: '4~10 字母・150 題', value: 'middle', color: '#3498db' },
-      { text: '🎓 高中單字', sub: '3~8 字母・150 題', value: 'high', color: '#e67e22' },
-      { text: '💼 多益 600', sub: '5~10 字母・70 題', value: 'toeic600', color: '#9b59b6' },
-      { text: '🏆 多益 999', sub: '6~15 字母・65 題', value: 'toeic999', color: '#e74c3c' },
+      { text: '🌱 國小單字', sub: '基礎日常・323 題', value: 'elementary', color: '#2ecc71' },
+      { text: '📖 國中單字', sub: '進階生活・326 題', value: 'middle', color: '#3498db' },
+      { text: '🎓 高中單字', sub: '核心字彙・360 題', value: 'high', color: '#e67e22' },
+      { text: '💼 多益 600', sub: '商務職場・360 題', value: 'toeic600', color: '#9b59b6' },
+      { text: '🏆 多益 999', sub: '高階商管・309 題', value: 'toeic999', color: '#e74c3c' },
     ];
 
     _levelSelectButtons = [];
@@ -761,6 +765,87 @@ const UI = (() => {
     ctx.font = `bold ${14 * scale}px sans-serif`;
     ctx.fillText('← 返回', cx, y);
     _levelSelectButtons.push({ action: 'back', x: cx - backW / 2, y: y - backH / 2, w: backW, h: backH });
+
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  // ══════════════════════════════════════
+  // 造型選擇畫面
+  // ══════════════════════════════════════
+  function drawSkinSelect(selectedSkin, totalWordsLearned) {
+    const w = _w(), h = _h();
+    _drawMenuBackdrop(w, h);
+
+    const cx = w / 2;
+    const scale = w / 400;
+    let y = 55 * scale;
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.fillStyle = '#f1c40f';
+    ctx.font = `bold ${24 * scale}px sans-serif`;
+    ctx.fillText('🎨 蛇蛇造型圖鑑', cx, y);
+    y += 28 * scale;
+
+    ctx.fillStyle = '#bdc3c7';
+    ctx.font = `${13 * scale}px sans-serif`;
+    ctx.fillText(`累計學會單字：${totalWordsLearned} 個`, cx, y);
+    y += 42 * scale;
+
+    const btnW = 265 * scale, btnH = 56 * scale, gap = 14 * scale;
+    _skinSelectButtons = [];
+
+    (Config.SKINS || []).forEach(skin => {
+      const unlocked = totalWordsLearned >= skin.unlockWords;
+      const isSelected = selectedSkin === skin.id;
+
+      ctx.fillStyle = isSelected
+        ? 'rgba(46, 204, 113, 0.22)'
+        : (unlocked ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.25)');
+      _roundRect(cx - btnW / 2, y - btnH / 2, btnW, btnH, 12 * scale);
+      ctx.fill();
+      ctx.strokeStyle = isSelected ? '#2ecc71' : (unlocked ? skin.head : '#555');
+      ctx.lineWidth = isSelected ? 2.5 : 1.5;
+      ctx.stroke();
+
+      // 色球預覽
+      ctx.fillStyle = unlocked ? skin.head : '#555';
+      ctx.beginPath();
+      ctx.arc(cx - btnW / 2 + 28 * scale, y, 13 * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = unlocked ? '#fff' : '#888';
+      ctx.font = `bold ${16 * scale}px sans-serif`;
+      ctx.fillText(skin.name, cx + 10 * scale, y - 9 * scale);
+
+      ctx.fillStyle = isSelected ? '#2ecc71' : (unlocked ? '#aaa' : '#e67e22');
+      ctx.font = `${12 * scale}px sans-serif`;
+      const subText = isSelected
+        ? '✓ 使用中'
+        : (unlocked ? '已解鎖・點擊換上' : `🔒 累計 ${skin.unlockWords} 個單字解鎖`);
+      ctx.fillText(subText, cx + 10 * scale, y + 12 * scale);
+
+      _skinSelectButtons.push({
+        action: 'select', value: skin.id, unlocked,
+        x: cx - btnW / 2, y: y - btnH / 2, w: btnW, h: btnH,
+      });
+      y += btnH + gap;
+    });
+
+    y += 10 * scale;
+    const backW = 140 * scale, backH = 40 * scale;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    _roundRect(cx - backW / 2, y - backH / 2, backW, backH, 8 * scale);
+    ctx.fill();
+    ctx.strokeStyle = '#666';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#ddd';
+    ctx.font = `bold ${15 * scale}px sans-serif`;
+    ctx.fillText('← 返回', cx, y);
+    _skinSelectButtons.push({ action: 'back', x: cx - backW / 2, y: y - backH / 2, w: backW, h: backH });
 
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
@@ -929,14 +1014,15 @@ const UI = (() => {
   function getSettingsButtons() { return _settingsButtons; }
   function getHelpBackButton() { return _helpBackButton; }
   function getLevelSelectButtons() { return _levelSelectButtons; }
+  function getSkinSelectButtons() { return _skinSelectButtons; }
   function getPauseButton() { return _pauseButton; }
 
   return {
     init, drawHUD, drawBoard, drawSnake, drawLetters,
     drawPreview, drawPause, drawWordCompleteOverlay, drawWrongCountdown, drawSpelling, drawLevelClear, drawGameOver,
-    drawMenu, drawLevelSelect, drawSettings, drawHelp,
+    drawMenu, drawLevelSelect, drawSkinSelect, drawSettings, drawHelp,
     triggerShake, getShakeOffset,
     getMenuButtons, getSettingsButtons, getHelpBackButton,
-    getLevelSelectButtons, getPauseButton,
+    getLevelSelectButtons, getSkinSelectButtons, getPauseButton,
   };
 })();

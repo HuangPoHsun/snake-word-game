@@ -53,6 +53,37 @@ const Scene3D = (() => {
   let rivalHeadMat = null;
   let rivalBodyMatA = null;
   let rivalBodyMatB = null;
+  let crownGroup = null;
+  let pandaEarsGroup = null;
+  let currentBiomeKey = '';
+  let currentSkinId = 'classic';
+
+  // 生態系材質參考
+  let meadowMat = null;
+  let baseMat = null;
+  let lightTileMat = null;
+  let darkTileMat = null;
+  let leavesMat = null;
+  let bushMat = null;
+
+  const BIOMES = {
+    forest: {
+      sky: '#4e8fc2', meadow: '#5c9e56', base: '#6d4c3d',
+      light: '#a3e49c', dark: '#87d37c', leaves: '#2e7d32', bush: '#43a047',
+    },
+    desert: {
+      sky: '#e79e65', meadow: '#dfc07c', base: '#9c6644',
+      light: '#f6d58e', dark: '#e5be67', leaves: '#2a9d8f', bush: '#48b5a3',
+    },
+    snow: {
+      sky: '#96c8d8', meadow: '#d7eaf0', base: '#5c7a89',
+      light: '#f1faee', dark: '#cfe8ef', leaves: '#457b9d', bush: '#6497b1',
+    },
+    night: {
+      sky: '#16213e', meadow: '#1f2e4d', base: '#3d3d5c',
+      light: '#2d406b', dark: '#233256', leaves: '#2ec4b6', bush: '#3dd6c7',
+    },
+  };
   const letterTexCache = new Map();
 
   let animTime = 0;
@@ -196,7 +227,7 @@ const Scene3D = (() => {
 
     // 延伸草地大平面，消除四周深色空洞
     const meadowGeo = new THREE.PlaneGeometry(90, 90);
-    const meadowMat = new THREE.MeshStandardMaterial({ color: '#5c9e56', roughness: 0.95 });
+    meadowMat = new THREE.MeshStandardMaterial({ color: '#5c9e56', roughness: 0.95 });
     const meadow = new THREE.Mesh(meadowGeo, meadowMat);
     meadow.rotation.x = -Math.PI / 2;
     meadow.position.y = -0.58;
@@ -205,7 +236,7 @@ const Scene3D = (() => {
 
     // 外圍木質底座邊框（提示可穿牆邊界）
     const baseGeo = new THREE.BoxGeometry(cols + 0.8, 0.5, rows + 0.8);
-    const baseMat = new THREE.MeshStandardMaterial({ color: '#6d4c3d', roughness: 0.85 });
+    baseMat = new THREE.MeshStandardMaterial({ color: '#6d4c3d', roughness: 0.85 });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
     baseMesh.position.y = -0.35;
     baseMesh.receiveShadow = true;
@@ -214,14 +245,14 @@ const Scene3D = (() => {
 
     // 交錯草地格（InstancedMesh）
     const tileGeo = new THREE.BoxGeometry(0.96, 0.2, 0.96);
-    const lightMat = new THREE.MeshStandardMaterial({ color: '#a3e49c', roughness: 0.72 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#87d37c', roughness: 0.72 });
+    lightTileMat = new THREE.MeshStandardMaterial({ color: '#a3e49c', roughness: 0.72 });
+    darkTileMat = new THREE.MeshStandardMaterial({ color: '#87d37c', roughness: 0.72 });
 
     const total = cols * rows;
     const lightCount = Math.ceil(total / 2);
     const darkCount = Math.floor(total / 2);
-    const lightInst = new THREE.InstancedMesh(tileGeo, lightMat, lightCount);
-    const darkInst = new THREE.InstancedMesh(tileGeo, darkMat, darkCount);
+    const lightInst = new THREE.InstancedMesh(tileGeo, lightTileMat, lightCount);
+    const darkInst = new THREE.InstancedMesh(tileGeo, darkTileMat, darkCount);
     lightInst.receiveShadow = true;
     darkInst.receiveShadow = true;
 
@@ -260,9 +291,9 @@ const Scene3D = (() => {
     const trunkMat = new THREE.MeshStandardMaterial({ color: '#795548', roughness: 0.9 });
     const leavesGeo1 = new THREE.ConeGeometry(0.85, 1.4, 7);
     const leavesGeo2 = new THREE.ConeGeometry(0.65, 1.1, 7);
-    const leavesMat = new THREE.MeshStandardMaterial({ color: '#2e7d32', roughness: 0.78 });
+    leavesMat = new THREE.MeshStandardMaterial({ color: '#2e7d32', roughness: 0.78 });
     const bushGeo = new THREE.DodecahedronGeometry(0.55, 0);
-    const bushMat = new THREE.MeshStandardMaterial({ color: '#43a047', roughness: 0.8 });
+    bushMat = new THREE.MeshStandardMaterial({ color: '#43a047', roughness: 0.8 });
     const rockGeo = new THREE.DodecahedronGeometry(0.45, 0);
     const rockMat = new THREE.MeshStandardMaterial({ color: '#78909c', roughness: 0.85 });
 
@@ -367,6 +398,33 @@ const Scene3D = (() => {
     snakeTongueMesh.visible = false;
     snakeHeadGroup.add(snakeTongueMesh);
 
+    // 黃金龍皇冠頭飾
+    crownGroup = new THREE.Group();
+    const crownMat = new THREE.MeshStandardMaterial({ color: '#ffd700', roughness: 0.25, metalness: 0.5 });
+    const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.14, 8), crownMat);
+    crownGroup.add(crownBase);
+    const spikeGeo = new THREE.ConeGeometry(0.06, 0.15, 6);
+    [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].forEach(ang => {
+      const sp = new THREE.Mesh(spikeGeo, crownMat);
+      sp.position.set(Math.cos(ang) * 0.14, 0.12, Math.sin(ang) * 0.14);
+      crownGroup.add(sp);
+    });
+    crownGroup.position.set(0, 0.52, 0);
+    crownGroup.visible = false;
+    snakeHeadGroup.add(crownGroup);
+
+    // 熊貓黑耳朵頭飾
+    pandaEarsGroup = new THREE.Group();
+    const earGeo = new THREE.SphereGeometry(0.16, 12, 10);
+    const earMat = new THREE.MeshStandardMaterial({ color: '#1e272e', roughness: 0.6 });
+    [-1, 1].forEach(side => {
+      const ear = new THREE.Mesh(earGeo, earMat);
+      ear.position.set(side * 0.34, 0.38, -0.05);
+      pandaEarsGroup.add(ear);
+    });
+    pandaEarsGroup.visible = false;
+    snakeHeadGroup.add(pandaEarsGroup);
+
     snakeGroup.add(snakeHeadGroup);
   }
 
@@ -444,9 +502,41 @@ const Scene3D = (() => {
     canvasEl.style.display = visible ? 'block' : 'none';
   }
 
-  function setMenuMode(isMenu) {
+  function setBiome(level) {
+    if (!available) return;
+    let key = 'forest';
+    if (level >= 10) key = 'night';
+    else if (level >= 7) key = 'snow';
+    else if (level >= 4) key = 'desert';
+
+    if (key === currentBiomeKey) return;
+    currentBiomeKey = key;
+    const b = BIOMES[key];
+    scene.background.set(b.sky);
+    scene.fog.color.set(b.sky);
+    if (meadowMat) meadowMat.color.set(b.meadow);
+    if (baseMat) baseMat.color.set(b.base);
+    if (lightTileMat) lightTileMat.color.set(b.light);
+    if (darkTileMat) darkTileMat.color.set(b.dark);
+    if (leavesMat) leavesMat.color.set(b.leaves);
+    if (bushMat) bushMat.color.set(b.bush);
+  }
+
+  function setSkin(skinId) {
+    if (!available) return;
+    const skin = (Config.SKINS || []).find(s => s.id === skinId) || Config.SKINS[0];
+    if (!skin) return;
+    currentSkinId = skin.id;
+    if (snakeHeadMat) snakeHeadMat.color.set(skin.head);
+    if (snakeBodyMatA) snakeBodyMatA.color.set(skin.bodyA);
+    if (snakeBodyMatB) snakeBodyMatB.color.set(skin.bodyB);
+    if (crownGroup) crownGroup.visible = skin.id === 'golden';
+    if (pandaEarsGroup) pandaEarsGroup.visible = skin.id === 'panda';
+  }
+
+  function setMenuMode(isMenu, showPreviewSnake = false) {
     menuMode = isMenu;
-    if (snakeGroup) snakeGroup.visible = !isMenu;
+    if (snakeGroup) snakeGroup.visible = !isMenu || showPreviewSnake;
     if (rivalGroup && isMenu) rivalGroup.visible = false;
     if (letterGroup) letterGroup.visible = !isMenu;
   }
@@ -729,7 +819,7 @@ const Scene3D = (() => {
   }
 
   return {
-    init, isAvailable, resize, setVisible, setMenuMode,
+    init, isAvailable, resize, setVisible, setMenuMode, setBiome, setSkin,
     triggerSnakeMood, updateSnake, updateRival, updateLetters, spawnParticles, render,
   };
 })();
