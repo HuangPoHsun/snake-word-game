@@ -231,6 +231,7 @@ const Audio = (() => {
 
   // ── TTS 語音 ──
   let _cachedEnVoice = undefined;
+  let _cachedZhVoice = undefined;
 
   function _findBestEnVoice(voices) {
     const en = voices.filter(v => v.lang.startsWith('en'));
@@ -253,13 +254,23 @@ const Audio = (() => {
     return en.find(v => v.lang === 'en-US') || en[0] || null;
   }
 
+  function _findBestZhVoice(voices) {
+    const zhTw = voices.filter(v => v.lang === 'zh-TW' || v.lang === 'zh_TW');
+    const pool = zhTw.length ? zhTw : voices.filter(v => v.lang.startsWith('zh'));
+    const enhanced = pool.find(v => /natural|enhanced|premium|online|google|meijia|hsiaochen|yating/i.test(v.name));
+    return enhanced || pool[0] || null;
+  }
+
   function initVoices() {
     if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.onvoiceschanged = () => {
-      _cachedEnVoice = _findBestEnVoice(window.speechSynthesis.getVoices());
+    const load = () => {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices.length) return;
+      _cachedEnVoice = _findBestEnVoice(voices);
+      _cachedZhVoice = _findBestZhVoice(voices);
     };
-    const v = window.speechSynthesis.getVoices();
-    if (v.length) _cachedEnVoice = _findBestEnVoice(v);
+    window.speechSynthesis.onvoiceschanged = load;
+    load();
   }
 
   // 念英文
@@ -281,6 +292,24 @@ const Audio = (() => {
     setTimeout(finish, Math.max(1500, word.length * 200));
   }
 
+  // 念中文
+  function speakChinese(text) {
+    if (_muted || !text || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-TW';
+    u.rate = 0.9;
+    u.volume = 1.0;
+    if (_cachedZhVoice) u.voice = _cachedZhVoice;
+    _duckBgm();
+    let done = false;
+    const finish = () => { if (!done) { done = true; _unduckBgm(); } };
+    u.onend = finish;
+    u.onerror = finish;
+    window.speechSynthesis.speak(u);
+    setTimeout(finish, Math.max(1500, text.length * 300));
+  }
+
   // 念英文 + 中文（英文唸完後接中文）
   function speakWithChinese(word, translation) {
     if (_muted || !('speechSynthesis' in window)) return;
@@ -299,6 +328,7 @@ const Audio = (() => {
     zhU.lang = 'zh-TW';
     zhU.rate = 0.9;
     zhU.volume = 1.0;
+    if (_cachedZhVoice) zhU.voice = _cachedZhVoice;
 
     let done = false;
     const finish = () => { if (!done) { done = true; _unduckBgm(); } };
@@ -315,7 +345,7 @@ const Audio = (() => {
     playCorrect, playWrong, playCollision, playWordComplete,
     playComboUp, playLevelClear, playGameOver, playClick,
     playBgm, stopBgm, pauseBgm, resumeBgm,
-    initVoices, speak, speakWithChinese,
+    initVoices, speak, speakChinese, speakWithChinese,
     toggleMute, isMuted, setSfxVolume, setBgmVolume,
     getCtx,
   };

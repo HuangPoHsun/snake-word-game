@@ -317,15 +317,8 @@ const Game = (() => {
       spellingState.phase = 'chinese';
       spellingState.phaseTimer = 1200; // 等英文念完
     } else if (spellingState.phase === 'chinese') {
-      // 念中文
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(spellingState.word.translation);
-        u.lang = 'zh-TW';
-        u.rate = 0.9;
-        u.volume = 1.0;
-        window.speechSynthesis.speak(u);
-      }
+      // 念中文（統一透過 Audio 模組，遵守靜音與 BGM 降噪）
+      Audio.speakChinese(spellingState.word.translation);
       spellingState.phase = 'done';
       spellingState.phaseTimer = 1500; // 等中文念完
     } else {
