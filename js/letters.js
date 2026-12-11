@@ -25,6 +25,7 @@ const Letters = (() => {
       const x = Math.floor(Math.random() * cols);
       const y = Math.floor(Math.random() * rows);
       if (Snake.occupies(x, y)) { attempts++; continue; }
+      if (typeof Rival !== 'undefined' && Rival.occupies(x, y)) { attempts++; continue; }
       if (tiles.some(t => t.x === x && t.y === y)) { attempts++; continue; }
       if (isNearHead(x, y)) { attempts++; continue; }
       return { x, y };
@@ -32,7 +33,8 @@ const Letters = (() => {
     // fallback：放寬蛇頭距離限制，找第一個空格
     for (let x = 0; x < cols; x++) {
       for (let y = 0; y < rows; y++) {
-        if (!Snake.occupies(x, y) && !tiles.some(t => t.x === x && t.y === y)) {
+        const rivalHit = typeof Rival !== 'undefined' && Rival.occupies(x, y);
+        if (!Snake.occupies(x, y) && !rivalHit && !tiles.some(t => t.x === x && t.y === y)) {
           return { x, y };
         }
       }

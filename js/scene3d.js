@@ -28,6 +28,9 @@ const Scene3D = (() => {
   let snakeTongueMesh = null;
   let snakeEyeGroups = [];
   let snakeSegMeshes = [];
+  let rivalGroup = null;
+  let rivalHeadGroup = null;
+  let rivalSegMeshes = [];
   let letterGroup = null;
   let letterMeshes = [];
   let particleGroup = null;
@@ -47,6 +50,9 @@ const Scene3D = (() => {
   let snakeHeadMat = null;
   let snakeBodyMatA = null;
   let snakeBodyMatB = null;
+  let rivalHeadMat = null;
+  let rivalBodyMatA = null;
+  let rivalBodyMatB = null;
   const letterTexCache = new Map();
 
   let animTime = 0;
@@ -100,6 +106,11 @@ const Scene3D = (() => {
       snakeGroup = new THREE.Group();
       scene.add(snakeGroup);
       _buildSnakeHead();
+
+      rivalGroup = new THREE.Group();
+      rivalGroup.visible = false;
+      scene.add(rivalGroup);
+      _buildRivalHead();
 
       letterGroup = new THREE.Group();
       scene.add(letterGroup);
@@ -160,6 +171,21 @@ const Scene3D = (() => {
       roughness: 0.4,
       metalness: 0.06,
       transparent: true,
+    });
+    rivalHeadMat = new THREE.MeshStandardMaterial({
+      color: '#ff6b35',
+      roughness: 0.32,
+      metalness: 0.08,
+    });
+    rivalBodyMatA = new THREE.MeshStandardMaterial({
+      color: '#e85d04',
+      roughness: 0.4,
+      metalness: 0.06,
+    });
+    rivalBodyMatB = new THREE.MeshStandardMaterial({
+      color: '#f48c06',
+      roughness: 0.4,
+      metalness: 0.06,
     });
   }
 
@@ -344,6 +370,30 @@ const Scene3D = (() => {
     snakeGroup.add(snakeHeadGroup);
   }
 
+  function _buildRivalHead() {
+    rivalHeadGroup = new THREE.Group();
+    const headMesh = new THREE.Mesh(headGeo, rivalHeadMat);
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+    rivalHeadGroup.add(headMesh);
+
+    const eyeGeo = new THREE.SphereGeometry(0.14, 12, 10);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: '#ffeaa7' });
+    const pupilGeo = new THREE.SphereGeometry(0.07, 10, 8);
+    const pupilMat = new THREE.MeshBasicMaterial({ color: '#2d3436' });
+
+    [-1, 1].forEach(side => {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(side * 0.21, 0.22, 0.36);
+      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+      pupil.position.set(0, 0.02, 0.09);
+      eye.add(pupil);
+      rivalHeadGroup.add(eye);
+    });
+
+    rivalGroup.add(rivalHeadGroup);
+  }
+
   function _getLetterTexture(char, isTarget) {
     const key = `${char}|${isTarget ? 1 : 0}`;
     if (letterTexCache.has(key)) return letterTexCache.get(key);
@@ -397,7 +447,22 @@ const Scene3D = (() => {
   function setMenuMode(isMenu) {
     menuMode = isMenu;
     if (snakeGroup) snakeGroup.visible = !isMenu;
+    if (rivalGroup && isMenu) rivalGroup.visible = false;
     if (letterGroup) letterGroup.visible = !isMenu;
+  }
+
+  function _getInterpWorld(body, prevBody, interp, i) {
+    const seg = body[i];
+    let gx = seg.x, gy = seg.y;
+    if (prevBody && prevBody[i] && interp < 1) {
+      const dx = seg.x - prevBody[i].x;
+      const dy = seg.y - prevBody[i].y;
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+        gx = prevBody[i].x + dx * interp;
+        gy = prevBody[i].y + dy * interp;
+      }
+    }
+    return _gridToWorld(gx, gy);
   }
 
   function triggerSnakeMood(mood, durationMs = 700) {
@@ -428,22 +493,8 @@ const Scene3D = (() => {
       snakeSegMeshes[i].visible = i < bodyCount;
     }
 
-    const getInterpWorld = (i) => {
-      const seg = body[i];
-      let gx = seg.x, gy = seg.y;
-      if (prevBody && prevBody[i] && interp < 1) {
-        const dx = seg.x - prevBody[i].x;
-        const dy = seg.y - prevBody[i].y;
-        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
-          gx = prevBody[i].x + dx * interp;
-          gy = prevBody[i].y + dy * interp;
-        }
-      }
-      return _gridToWorld(gx, gy);
-    };
-
     // 蛇頭位置與心情彈跳
-    const hw = getInterpWorld(0);
+    const hw = _getInterpWorld(body, prevBody, interp, 0);
     const hop = (snakeMood === 'happy' && snakeMoodTimer > 0)
       ? Math.sin((snakeMoodTimer / 700) * Math.PI) * 0.25
       : 0;
@@ -471,8 +522,48 @@ const Scene3D = (() => {
 
     // 蛇身
     for (let i = 1; i < body.length; i++) {
-      const sw = getInterpWorld(i);
+      const sw = _getInterpWorld(body, prevBody, interp, i);
       const mesh = snakeSegMeshes[i - 1];
+      const scale = Math.max(0.72, 1 - (i / body.length) * 0.22);
+      mesh.scale.setScalar(scale);
+      mesh.position.set(sw.x, 0.45 * scale, sw.z);
+    }
+  }
+
+  function updateRival(body, prevBody, interp, direction, visible) {
+    if (!available || !rivalGroup) return;
+    if (!visible || !body || body.length === 0) {
+      rivalGroup.visible = false;
+      return;
+    }
+    rivalGroup.visible = true;
+
+    const bodyCount = body.length - 1;
+    while (rivalSegMeshes.length < bodyCount) {
+      const idx = rivalSegMeshes.length;
+      const mat = idx % 2 === 0 ? rivalBodyMatA : rivalBodyMatB;
+      const m = new THREE.Mesh(segGeo, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      rivalGroup.add(m);
+      rivalSegMeshes.push(m);
+    }
+    for (let i = 0; i < rivalSegMeshes.length; i++) {
+      rivalSegMeshes[i].visible = i < bodyCount;
+    }
+
+    const hw = _getInterpWorld(body, prevBody, interp, 0);
+    rivalHeadGroup.position.set(hw.x, 0.5, hw.z);
+    rivalHeadGroup.rotation.y = {
+      up: Math.PI,
+      down: 0,
+      left: -Math.PI / 2,
+      right: Math.PI / 2,
+    }[direction] ?? 0;
+
+    for (let i = 1; i < body.length; i++) {
+      const sw = _getInterpWorld(body, prevBody, interp, i);
+      const mesh = rivalSegMeshes[i - 1];
       const scale = Math.max(0.72, 1 - (i / body.length) * 0.22);
       mesh.scale.setScalar(scale);
       mesh.position.set(sw.x, 0.45 * scale, sw.z);
@@ -639,6 +730,6 @@ const Scene3D = (() => {
 
   return {
     init, isAvailable, resize, setVisible, setMenuMode,
-    triggerSnakeMood, updateSnake, updateLetters, spawnParticles, render,
+    triggerSnakeMood, updateSnake, updateRival, updateLetters, spawnParticles, render,
   };
 })();

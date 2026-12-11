@@ -56,7 +56,7 @@ const UI = (() => {
   // ══════════════════════════════════════
   // HUD 上方狀態列
   // ══════════════════════════════════════
-  function drawHUD(level, lives, word, letterIndex, targetChar) {
+  function drawHUD(level, lives, word, letterIndex, targetChar, vsInfo = null) {
     const w = _w();
     const h = Config.HUD_HEIGHT;
     const scale = w / 400;
@@ -92,14 +92,24 @@ const UI = (() => {
     ctx.fillStyle = Config.COLORS.hudText;
     ctx.font = `bold ${14 * scale}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`LEVEL ${level}`, w * 0.38, row1Y);
+    ctx.fillText(`LV.${level}`, w * 0.34, row1Y);
 
-    // Score
-    ctx.fillText(`${Scoring.getScore()}`, w * 0.58, row1Y);
+    // Score（對戰模式顯示雙方比數）
+    if (vsInfo && vsInfo.active) {
+      ctx.font = `bold ${13 * scale}px sans-serif`;
+      ctx.fillStyle = '#5dade2';
+      ctx.fillText(`你 ${Scoring.getScore()}`, w * 0.52, row1Y);
+      ctx.fillStyle = '#aaa';
+      ctx.fillText(':', w * 0.61, row1Y);
+      ctx.fillStyle = '#ff7f50';
+      ctx.fillText(`${vsInfo.aiScore} AI`, w * 0.71, row1Y);
+    } else {
+      ctx.fillText(`${Scoring.getScore()}`, w * 0.56, row1Y);
+    }
 
     // Combo
     const mult = Scoring.getMultiplier();
-    if (mult > 1) {
+    if (mult > 1 && !(vsInfo && vsInfo.active)) {
       ctx.fillStyle = Config.COLORS.comboText;
       ctx.font = `bold ${15 * scale}px sans-serif`;
       ctx.fillText(`×${mult}`, w * 0.75, row1Y);
@@ -503,7 +513,7 @@ const UI = (() => {
   }
 
   // 遊戲結束
-  function drawGameOver(highScore = 0, isNewRecord = false, missedWords = []) {
+  function drawGameOver(highScore = 0, isNewRecord = false, missedWords = [], vsInfo = null) {
     _drawOverlay(0.85);
     const w = _w(), h = _h();
     const cx = w / 2, cy = h / 2;
@@ -519,13 +529,26 @@ const UI = (() => {
     ctx.font = `bold ${26 * scale}px sans-serif`;
     ctx.fillText('🐍 蛇蛇單字冒險 🐍', cx, topY);
 
-    ctx.fillStyle = '#f1c40f';
-    ctx.font = `${19 * scale}px sans-serif`;
-    ctx.fillText(`恭喜你學了 ${Scoring.getWordsCompleted()} 個單字！`, cx, topY + 40 * scale);
+    if (vsInfo && vsInfo.active) {
+      const pScore = Scoring.getScore();
+      const aScore = vsInfo.aiScore;
+      const winText = pScore > aScore ? '🏆 你贏過 AI 了！' : (pScore === aScore ? '🤝 平手！勢均力敵' : '🤖 AI 略勝一籌！');
+      ctx.fillStyle = pScore >= aScore ? '#2ecc71' : '#ff7f50';
+      ctx.font = `bold ${20 * scale}px sans-serif`;
+      ctx.fillText(winText, cx, topY + 40 * scale);
+    } else {
+      ctx.fillStyle = '#f1c40f';
+      ctx.font = `${19 * scale}px sans-serif`;
+      ctx.fillText(`恭喜你學了 ${Scoring.getWordsCompleted()} 個單字！`, cx, topY + 40 * scale);
+    }
 
     ctx.fillStyle = '#fff';
     ctx.font = `${17 * scale}px sans-serif`;
-    ctx.fillText(`分數：${Scoring.getScore()}   最高分：${highScore}`, cx, topY + 75 * scale);
+    if (vsInfo && vsInfo.active) {
+      ctx.fillText(`你：${Scoring.getScore()} 分   AI：${vsInfo.aiScore} 分`, cx, topY + 75 * scale);
+    } else {
+      ctx.fillText(`分數：${Scoring.getScore()}   最高分：${highScore}`, cx, topY + 75 * scale);
+    }
 
     if (isNewRecord) {
       ctx.fillStyle = '#2ecc71';
@@ -604,28 +627,29 @@ const UI = (() => {
     ctx.fillText('Snake Word Adventure', cx, y);
     y += 55 * scale;
 
-    // 主按鈕
-    const btnW = 220 * scale, btnH = 48 * scale, btnGap = 60 * scale;
+    // 主按鈕（單人冒險 / AI 對戰 + 設定 / 說明）
+    const btnW = 220 * scale, btnH = 46 * scale, btnGap = 56 * scale;
     const btns = [
-      { text: '▶ 開始遊戲', y: y, action: 'start' },
-      { text: '⚙ 設定', y: y + btnGap, action: 'settings' },
-      { text: '❓ 遊戲說明', y: y + btnGap * 2, action: 'help' },
+      { text: '▶ 單人冒險', y: y, action: 'start_solo', color: '#2ecc71' },
+      { text: '⚔️ AI 對戰模式', y: y + btnGap, action: 'start_vs_ai', color: '#ff6b35' },
+      { text: '⚙ 設定', y: y + btnGap * 2, action: 'settings', color: '#2ecc71' },
+      { text: '❓ 遊戲說明', y: y + btnGap * 3, action: 'help', color: '#2ecc71' },
     ];
 
     btns.forEach(btn => {
-      ctx.fillStyle = 'rgba(46,204,113,0.12)';
+      ctx.fillStyle = btn.color === '#ff6b35' ? 'rgba(255,107,53,0.16)' : 'rgba(46,204,113,0.12)';
       _roundRect(cx - btnW / 2, btn.y - btnH / 2, btnW, btnH, 12 * scale);
       ctx.fill();
-      ctx.strokeStyle = '#2ecc71';
+      ctx.strokeStyle = btn.color;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#fff';
-      ctx.font = `bold ${18 * scale}px sans-serif`;
+      ctx.font = `bold ${17 * scale}px sans-serif`;
       ctx.fillText(btn.text, cx, btn.y);
     });
 
     // 底部功能列：回首頁
-    const footY = y + btnGap * 2 + 55 * scale;
+    const footY = y + btnGap * 3 + 52 * scale;
     const smallBtnW = 100 * scale, smallBtnH = 34 * scale, smallGap = 12 * scale;
     const footBtns = [
       { text: '🏠 回首頁', action: 'home' },
