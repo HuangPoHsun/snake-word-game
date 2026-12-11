@@ -214,6 +214,7 @@ const Game = (() => {
     UI.triggerShake();
     Scene3D.triggerSnakeMood('dizzy', 900);
     Scene3D.spawnParticles(Snake.getHead().x, Snake.getHead().y, '#e74c3c', 22);
+    Scene3D.spawnShockwave(Snake.getHead().x, Snake.getHead().y, '#e74c3c');
 
     if (lives <= 0) {
       state = STATE.GAME_OVER;
@@ -250,6 +251,7 @@ const Game = (() => {
       Audio.playComboUp();
       Scene3D.triggerSnakeMood('happy', 700);
       Scene3D.spawnParticles(head.x, head.y, pu.color, 20);
+      Scene3D.spawnShockwave(head.x, head.y, pu.color);
     }
 
     const eatResult = Letters.checkEat(head.x, head.y);
@@ -261,6 +263,7 @@ const Game = (() => {
       if (gameMode === 'listening') Scoring.addBonus(5);
       Scene3D.triggerSnakeMood('happy', 700);
       Scene3D.spawnParticles(head.x, head.y, '#2ecc71', 16);
+      Scene3D.spawnShockwave(head.x, head.y, '#2ecc71');
 
       // 念出剛吃到的字母（用小寫避免 TTS 念成 "capital X"）
       const eatenChar = Letters.getCurrentWord().word[Letters.getLetterIndex() - 1];
@@ -288,6 +291,7 @@ const Game = (() => {
       UI.triggerShake();
       Scene3D.triggerSnakeMood('dizzy', 900);
       Scene3D.spawnParticles(head.x, head.y, '#e74c3c', 20);
+      Scene3D.spawnShockwave(head.x, head.y, '#e74c3c');
       _recordMissedWord(Letters.getCurrentWord());
       // 不瞬移回起點、不卡畫面倒數，直接給予短暫無敵閃爍保護並繼續遊玩
       invincibleTimer = Config.INVINCIBLE_DURATION;
@@ -385,6 +389,7 @@ const Game = (() => {
         window.NickBlogProgress.record('snake-word-game', { event: 'complete', score: Scoring.getScore(), level });
       }
       Audio.playLevelClear();
+      Scene3D.spawnFireworks();
       state = STATE.LEVEL_CLEAR;
       levelClearTimer = 1500;
       return;
@@ -408,16 +413,16 @@ const Game = (() => {
       if (spellingState.charIndex < spellingState.chars.length) {
         Audio.speak(spellingState.chars[spellingState.charIndex].toLowerCase());
         spellingState.charIndex++;
-        spellingState.phaseTimer = 550; // 每個字母間隔
+        spellingState.phaseTimer = 750; // 留足夠時間讓系統 TTS 念完每個字母
       } else {
         // 所有字母念完，下一階段念整個單字
         spellingState.phase = 'word';
-        spellingState.phaseTimer = 400;
+        spellingState.phaseTimer = 600;
       }
     } else if (spellingState.phase === 'word') {
       Audio.speak(spellingState.word.word);
       spellingState.phase = 'chinese';
-      spellingState.phaseTimer = 1200; // 等英文念完
+      spellingState.phaseTimer = 1400; // 等英文念完
     } else if (spellingState.phase === 'chinese') {
       // 念中文（統一透過 Audio 模組，遵守靜音與 BGM 降噪）
       Audio.speakChinese(spellingState.word.translation);
@@ -602,7 +607,12 @@ const Game = (() => {
       state = STATE.PLAYING;
     } else if (state === STATE.GAME_OVER) {
       Audio.playClick();
-      state = STATE.MENU;
+      const hitBtn = (UI.getGameOverButtons() || []).find(btn => _hitTest(pos, btn));
+      if (hitBtn && hitBtn.action === 'replay') {
+        _startGame();
+      } else {
+        state = STATE.MENU;
+      }
     } else if (state === STATE.PAUSE) {
       Audio.playClick();
       const hitBtn = (UI.getPauseButtons() || []).find(btn => _hitTest(pos, btn));
@@ -667,11 +677,17 @@ const Game = (() => {
       Scene3D.setMenuMode(false);
       Scene3D.updateLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
       Scene3D.updatePowerup(Powerups.getItem());
-      Scene3D.updateSnake(Snake.getBody(), Snake.getPrevBody(), interp, Snake.getDirection(), invincibleTimer > 0);
+      Scene3D.updateSnake(
+        Snake.getBody(), Snake.getPrevBody(), interp, Snake.getDirection(), invincibleTimer > 0,
+        { double: Powerups.isDoubleActive(), slow: Powerups.isSlowActive() }
+      );
       const rivalInterp = (state === STATE.PLAYING && gameMode === 'vs_ai' && !Powerups.isFreezeActive())
         ? Math.min(1, rivalMoveTimer / _getRivalInterval(level, baseInterval))
         : 1;
-      Scene3D.updateRival(Rival.getBody(), Rival.getPrevBody(), rivalInterp, Rival.getDirection(), gameMode === 'vs_ai');
+      Scene3D.updateRival(
+        Rival.getBody(), Rival.getPrevBody(), rivalInterp, Rival.getDirection(),
+        gameMode === 'vs_ai', Powerups.isFreezeActive()
+      );
       Scene3D.render(dt, shake);
 
       ctx.save();

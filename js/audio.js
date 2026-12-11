@@ -228,7 +228,7 @@ const Audio = (() => {
 
   // TTS 時降低 BGM 音量
   function _duckBgm() {
-    if (_bgmAudioEl && !_bgmAudioEl.paused) _bgmAudioEl.volume = 0.1;
+    if (_bgmAudioEl && !_bgmAudioEl.paused) _bgmAudioEl.volume = 0.03;
   }
   function _unduckBgm() {
     if (_muted) return;
@@ -241,15 +241,16 @@ const Audio = (() => {
 
   function _findBestEnVoice(voices) {
     const en = voices.filter(v => v.lang.startsWith('en'));
-    const enhanced = en.find(v =>
-      /natural|enhanced|premium|online/i.test(v.name) &&
+    // 優先選本機離線語音（延遲最低、拼讀每個字母不會卡頓）
+    const localEnhanced = en.find(v =>
+      v.localService !== false &&
+      /natural|enhanced|premium/i.test(v.name) &&
       (v.lang === 'en-US' || v.lang === 'en-GB')
     );
-    if (enhanced) return enhanced;
+    if (localEnhanced) return localEnhanced;
     const priority = [
-      'Google US English', 'Ava', 'Nora', 'Nicky', 'Aaron', 'Samantha', 'Alex',
-      'Microsoft Aria Online (Natural) - English (United States)',
-      'Microsoft Jenny Online (Natural) - English (United States)',
+      'Samantha', 'Alex', 'Ava', 'Nora', 'Nicky', 'Aaron',
+      'Google US English',
       'Microsoft Zira Desktop - English (United States)',
       'Microsoft David Desktop - English (United States)',
     ];
@@ -257,7 +258,7 @@ const Audio = (() => {
       const v = en.find(v => v.name === name);
       if (v) return v;
     }
-    return en.find(v => v.lang === 'en-US') || en[0] || null;
+    return en.find(v => v.localService !== false && v.lang === 'en-US') || en.find(v => v.lang === 'en-US') || en[0] || null;
   }
 
   function _findBestZhVoice(voices) {
@@ -279,10 +280,24 @@ const Audio = (() => {
     load();
   }
 
+  function _safeSpeak(utterances) {
+    if (!('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    if (synth.paused) synth.resume();
+    const wasBusy = synth.speaking || synth.pending;
+    if (wasBusy) synth.cancel();
+    const run = () => {
+      if (synth.paused) synth.resume();
+      utterances.forEach(u => synth.speak(u));
+    };
+    // Chromium / macOS 在 cancel() 後同一個 tick 呼叫 speak() 常會被靜默吞掉，延遲 35ms 可穩定發音
+    if (wasBusy) setTimeout(run, 35);
+    else run();
+  }
+
   // 念英文
   function speak(word) {
     if (_muted || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(word);
     u.lang = 'en-US';
     u.rate = 0.85;
@@ -294,14 +309,13 @@ const Audio = (() => {
     const finish = () => { if (!done) { done = true; _unduckBgm(); } };
     u.onend = finish;
     u.onerror = finish;
-    window.speechSynthesis.speak(u);
+    _safeSpeak([u]);
     setTimeout(finish, Math.max(1500, word.length * 200));
   }
 
   // 念中文
   function speakChinese(text) {
     if (_muted || !text || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'zh-TW';
     u.rate = 0.9;
@@ -312,14 +326,13 @@ const Audio = (() => {
     const finish = () => { if (!done) { done = true; _unduckBgm(); } };
     u.onend = finish;
     u.onerror = finish;
-    window.speechSynthesis.speak(u);
+    _safeSpeak([u]);
     setTimeout(finish, Math.max(1500, text.length * 300));
   }
 
   // 念英文 + 中文（英文唸完後接中文）
   function speakWithChinese(word, translation) {
     if (_muted || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
     _duckBgm();
 
     // 英文
@@ -341,8 +354,7 @@ const Audio = (() => {
     zhU.onend = finish;
     zhU.onerror = finish;
 
-    window.speechSynthesis.speak(enU);
-    window.speechSynthesis.speak(zhU);
+    _safeSpeak([enU, zhU]);
     setTimeout(finish, Math.max(3000, (word.length + translation.length) * 300));
   }
 

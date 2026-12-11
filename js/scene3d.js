@@ -19,6 +19,7 @@ const Scene3D = (() => {
   const baseCamOffset = { x: 0, y: 24.5, z: 14.5 };
   let snakeHeadWorld = { x: 0, z: 0 };
   let menuMode = false;
+  let previewSnakeMode = false;
 
   // 場景物件群組
   let boardGroup = null;
@@ -27,9 +28,11 @@ const Scene3D = (() => {
   let snakeHeadGroup = null;
   let snakeTongueMesh = null;
   let snakeEyeGroups = [];
+  let snakeBuffRing = null;
   let snakeSegMeshes = [];
   let rivalGroup = null;
   let rivalHeadGroup = null;
+  let rivalIceCube = null;
   let rivalSegMeshes = [];
   let letterGroup = null;
   let letterMeshes = [];
@@ -38,6 +41,12 @@ const Scene3D = (() => {
   let powerupRing = null;
   let particleGroup = null;
   let particles = [];
+  let shockwaves = [];
+  let weatherPoints = null;
+  let weatherPositions = null;
+  let cloudsGroup = null;
+  let clouds = [];
+  let lastTrailTime = 0;
 
   // 蛇心情動畫
   let snakeMood = 'normal'; // 'normal' | 'happy' | 'dizzy'
@@ -136,6 +145,8 @@ const Scene3D = (() => {
       _setupSharedAssets();
       _buildBoard();
       _buildEnvironmentProps();
+      _buildClouds();
+      _buildWeatherParticles();
 
       snakeGroup = new THREE.Group();
       scene.add(snakeGroup);
@@ -430,6 +441,19 @@ const Scene3D = (() => {
     pandaEarsGroup.visible = false;
     snakeHeadGroup.add(pandaEarsGroup);
 
+    // Buff 腳底光環（雙倍 / 減速）
+    const buffMat = new THREE.MeshBasicMaterial({
+      color: '#f1c40f',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.75,
+    });
+    snakeBuffRing = new THREE.Mesh(ringGeo, buffMat);
+    snakeBuffRing.rotation.x = -Math.PI / 2;
+    snakeBuffRing.position.y = -0.44;
+    snakeBuffRing.visible = false;
+    snakeHeadGroup.add(snakeBuffRing);
+
     snakeGroup.add(snakeHeadGroup);
   }
 
@@ -454,7 +478,82 @@ const Scene3D = (() => {
       rivalHeadGroup.add(eye);
     });
 
+    // AI 被冰凍時的 3D 冰晶方塊
+    const iceGeo = new THREE.BoxGeometry(1.15, 1.15, 1.15);
+    const iceMat = new THREE.MeshStandardMaterial({
+      color: '#74b9ff',
+      emissive: '#0984e3',
+      emissiveIntensity: 0.25,
+      transparent: true,
+      opacity: 0.48,
+      roughness: 0.1,
+      metalness: 0.2,
+    });
+    rivalIceCube = new THREE.Mesh(iceGeo, iceMat);
+    rivalIceCube.visible = false;
+    rivalHeadGroup.add(rivalIceCube);
+
     rivalGroup.add(rivalHeadGroup);
+  }
+
+  function _buildClouds() {
+    cloudsGroup = new THREE.Group();
+    const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.9,
+      transparent: true,
+      opacity: 0.38,
+    });
+
+    const configs = [
+      { x: -14, y: 10, z: -15, s: 1.3, speed: 0.45 },
+      { x: -2,  y: 11.5, z: -18, s: 1.6, speed: 0.32 },
+      { x: 11,  y: 9.5, z: -14, s: 1.15, speed: 0.55 },
+      { x: -18, y: 10.5, z: 3, s: 1.25, speed: 0.38 },
+      { x: 16,  y: 11, z: 6, s: 1.4, speed: 0.4 },
+    ];
+
+    configs.forEach(cfg => {
+      const cg = new THREE.Group();
+      const puffs = [
+        [0, 0, 0, 1.2], [-1.0, -0.2, 0.2, 0.9], [1.0, -0.15, -0.1, 0.95], [0.3, 0.45, 0, 0.85],
+      ];
+      puffs.forEach(([px, py, pz, r]) => {
+        const m = new THREE.Mesh(cloudGeo, cloudMat);
+        m.position.set(px, py, pz);
+        m.scale.set(r * 1.3, r * 0.75, r);
+        cg.add(m);
+      });
+      cg.position.set(cfg.x, cfg.y, cfg.z);
+      cg.scale.setScalar(cfg.s);
+      cloudsGroup.add(cg);
+      clouds.push({ group: cg, speed: cfg.speed });
+    });
+
+    scene.add(cloudsGroup);
+  }
+
+  function _buildWeatherParticles() {
+    const count = 120;
+    const geo = new THREE.BufferGeometry();
+    weatherPositions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      weatherPositions[i * 3] = (Math.random() - 0.5) * 26;
+      weatherPositions[i * 3 + 1] = 0.5 + Math.random() * 10;
+      weatherPositions[i * 3 + 2] = (Math.random() - 0.5) * 28;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(weatherPositions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: '#ffeaa7',
+      size: 0.22,
+      transparent: true,
+      opacity: 0.75,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    weatherPoints = new THREE.Points(geo, mat);
+    scene.add(weatherPoints);
   }
 
   function _buildPowerupNode() {
@@ -556,6 +655,12 @@ const Scene3D = (() => {
     if (darkTileMat) darkTileMat.color.set(b.dark);
     if (leavesMat) leavesMat.color.set(b.leaves);
     if (bushMat) bushMat.color.set(b.bush);
+
+    if (weatherPoints) {
+      const wColors = { forest: '#ffeaa7', desert: '#f6d58e', snow: '#ffffff', night: '#4ecca3' };
+      weatherPoints.material.color.set(wColors[key] || '#ffeaa7');
+      weatherPoints.material.size = key === 'snow' ? 0.28 : 0.22;
+    }
   }
 
   function setSkin(skinId) {
@@ -572,6 +677,7 @@ const Scene3D = (() => {
 
   function setMenuMode(isMenu, showPreviewSnake = false) {
     menuMode = isMenu;
+    previewSnakeMode = isMenu && showPreviewSnake;
     if (snakeGroup) snakeGroup.visible = !isMenu || showPreviewSnake;
     if (rivalGroup && isMenu) rivalGroup.visible = false;
     if (powerupGroup && isMenu) powerupGroup.visible = false;
@@ -597,7 +703,7 @@ const Scene3D = (() => {
     snakeMoodTimer = durationMs;
   }
 
-  function updateSnake(body, prevBody, interp, direction, invincible) {
+  function updateSnake(body, prevBody, interp, direction, invincible, buffState = null) {
     if (!available || !body || body.length === 0) return;
 
     const blinkAlpha = (invincible && Math.floor(Date.now() / 100) % 2 === 0) ? 0.35 : 1.0;
@@ -647,6 +753,33 @@ const Scene3D = (() => {
     const eyeScaleY = (snakeMood === 'dizzy' && snakeMoodTimer > 0) ? 0.25 : 1.0;
     snakeEyeGroups.forEach(eg => { eg.scale.y = eyeScaleY; });
 
+    // Buff 腳底光環
+    if (snakeBuffRing) {
+      if (buffState && (buffState.double || buffState.slow)) {
+        snakeBuffRing.visible = true;
+        snakeBuffRing.material.color.set(buffState.double ? '#f1c40f' : '#2ecc71');
+        snakeBuffRing.scale.setScalar(1.25 + Math.sin(animTime * 8) * 0.15);
+      } else {
+        snakeBuffRing.visible = false;
+      }
+    }
+
+    // 蛇尾微光拖尾（每 90ms 留下一個漸隱小光點）
+    const now = Date.now();
+    if (!menuMode && now - lastTrailTime > 90 && body.length > 0) {
+      lastTrailTime = now;
+      const tail = _getInterpWorld(body, prevBody, interp, body.length - 1);
+      const tColor = (buffState && buffState.double) ? '#f1c40f' : snakeHeadMat.color.getStyle();
+      const mat = new THREE.MeshBasicMaterial({ color: tColor, transparent: true, opacity: 0.55 });
+      const mesh = new THREE.Mesh(particleGeo, mat);
+      mesh.position.set(tail.x, 0.25, tail.z);
+      mesh.scale.setScalar(0.8);
+      particleGroup.add(mesh);
+      particles.push({
+        mesh, vx: 0, vy: 0.4, vz: 0, life: 0.35, maxLife: 0.35, noGravity: true,
+      });
+    }
+
     // 蛇身
     for (let i = 1; i < body.length; i++) {
       const sw = _getInterpWorld(body, prevBody, interp, i);
@@ -657,13 +790,14 @@ const Scene3D = (() => {
     }
   }
 
-  function updateRival(body, prevBody, interp, direction, visible) {
+  function updateRival(body, prevBody, interp, direction, visible, frozen = false) {
     if (!available || !rivalGroup) return;
     if (!visible || !body || body.length === 0) {
       rivalGroup.visible = false;
       return;
     }
     rivalGroup.visible = true;
+    if (rivalIceCube) rivalIceCube.visible = frozen;
 
     const bodyCount = body.length - 1;
     while (rivalSegMeshes.length < bodyCount) {
@@ -774,6 +908,50 @@ const Scene3D = (() => {
     powerupRing.material.color.set(col);
   }
 
+  function spawnShockwave(gx, gy, colorHex) {
+    if (!available) return;
+    const w = _gridToWorld(gx, gy);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const mesh = new THREE.Mesh(ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(w.x, 0.05, w.z);
+    particleGroup.add(mesh);
+    shockwaves.push({ mesh, life: 0.45, maxLife: 0.45 });
+  }
+
+  function spawnFireworks() {
+    if (!available) return;
+    const colors = ['#f1c40f', '#2ecc71', '#3498db', '#ff6b35', '#e84393'];
+    for (let burst = 0; burst < 4; burst++) {
+      const bx = (Math.random() - 0.5) * 9;
+      const by = 4.0 + Math.random() * 2.5;
+      const bz = (Math.random() - 0.5) * 10;
+      const col = colors[burst % colors.length];
+      for (let i = 0; i < 20; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 });
+        const mesh = new THREE.Mesh(particleGeo, mat);
+        mesh.position.set(bx, by, bz);
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.random() * Math.PI;
+        const speed = 2.5 + Math.random() * 4.5;
+        particleGroup.add(mesh);
+        particles.push({
+          mesh,
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed + 1.5,
+          vz: Math.sin(phi) * Math.sin(theta) * speed,
+          life: 1.0 + Math.random() * 0.4,
+          maxLife: 1.4,
+        });
+      }
+    }
+  }
+
   function spawnParticles(gx, gy, colorHex, count = 18) {
     if (!available) return;
     const w = _gridToWorld(gx, gy);
@@ -832,9 +1010,9 @@ const Scene3D = (() => {
     }
 
     // 粒子更新
+    const sec = dt * 0.001;
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
-      const sec = dt * 0.001;
       p.life -= sec;
       if (p.life <= 0) {
         particleGroup.remove(p.mesh);
@@ -842,7 +1020,7 @@ const Scene3D = (() => {
         particles.splice(i, 1);
         continue;
       }
-      p.vy -= 12 * sec;
+      if (!p.noGravity) p.vy -= 12 * sec;
       p.mesh.position.x += p.vx * sec;
       p.mesh.position.y = Math.max(0.08, p.mesh.position.y + p.vy * sec);
       p.mesh.position.z += p.vz * sec;
@@ -853,7 +1031,61 @@ const Scene3D = (() => {
       p.mesh.material.opacity = Math.min(1, ratio * 1.4);
     }
 
-    if (menuMode) {
+    // 衝擊波光環更新
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.life -= sec;
+      if (sw.life <= 0) {
+        particleGroup.remove(sw.mesh);
+        sw.mesh.material.dispose();
+        shockwaves.splice(i, 1);
+        continue;
+      }
+      const progress = 1 - sw.life / sw.maxLife;
+      sw.mesh.scale.setScalar(0.6 + progress * 2.8);
+      sw.mesh.material.opacity = (1 - progress) * 0.9;
+    }
+
+    // 遠景雲朵飄動
+    for (const c of clouds) {
+      c.group.position.x += c.speed * sec;
+      if (c.group.position.x > 24) c.group.position.x = -24;
+    }
+
+    // 生態系動態天氣粒子
+    if (weatherPoints && weatherPositions) {
+      const count = weatherPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const ix = i * 3;
+        if (currentBiomeKey === 'snow') {
+          weatherPositions[ix + 1] -= 1.8 * sec;
+          weatherPositions[ix] += Math.sin(animTime + i) * 0.4 * sec;
+          if (weatherPositions[ix + 1] < 0.2) weatherPositions[ix + 1] = 10.5;
+        } else if (currentBiomeKey === 'desert') {
+          weatherPositions[ix] += 2.6 * sec;
+          weatherPositions[ix + 1] += Math.sin(animTime * 2 + i) * 0.3 * sec;
+          if (weatherPositions[ix] > 13) weatherPositions[ix] = -13;
+        } else {
+          // forest / night 螢火蟲與花粉微粒
+          weatherPositions[ix] += Math.sin(animTime * 0.8 + i) * 0.4 * sec;
+          weatherPositions[ix + 1] += Math.cos(animTime * 1.1 + i * 0.5) * 0.35 * sec;
+          if (weatherPositions[ix + 1] < 0.5) weatherPositions[ix + 1] = 8.5;
+          if (weatherPositions[ix + 1] > 10.5) weatherPositions[ix + 1] = 1.0;
+        }
+      }
+      weatherPoints.geometry.attributes.position.needsUpdate = true;
+    }
+
+    if (menuMode && previewSnakeMode) {
+      // 造型圖鑑：近距離環繞預覽蛇，並將視角往下偏讓蛇落在上方 3D 展示窗中央
+      const angle = animTime * 0.65;
+      camera.position.set(
+        snakeHeadWorld.x + Math.sin(angle) * 5.2,
+        3.6,
+        snakeHeadWorld.z + Math.cos(angle) * 5.2
+      );
+      camera.lookAt(snakeHeadWorld.x, -1.35, snakeHeadWorld.z);
+    } else if (menuMode) {
       // 主選單背景：緩慢環繞 3D 森林草地棋盤
       const angle = animTime * 0.22;
       camera.position.set(Math.sin(angle) * 16, 18, Math.cos(angle) * 16);
@@ -881,6 +1113,7 @@ const Scene3D = (() => {
 
   return {
     init, isAvailable, resize, setVisible, setMenuMode, setBiome, setSkin,
-    triggerSnakeMood, updateSnake, updateRival, updateLetters, updatePowerup, spawnParticles, render,
+    triggerSnakeMood, updateSnake, updateRival, updateLetters, updatePowerup,
+    spawnParticles, spawnShockwave, spawnFireworks, render,
   };
 })();

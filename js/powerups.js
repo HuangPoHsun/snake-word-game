@@ -15,9 +15,9 @@ const Powerups = (() => {
   let freezeTimer = 0;
 
   const TYPES = {
-    double: { id: 'double', label: '⚡×2', color: '#f1c40f', duration: 10000 },
-    slow:   { id: 'slow',   label: '🐢慢速', color: '#2ecc71', duration: 6000 },
-    freeze: { id: 'freeze', label: '❄️冰凍', color: '#00d2d3', duration: 3500 },
+    double: { id: 'double', label: '2X 積分', color: '#f1c40f', duration: 10000 },
+    slow:   { id: 'slow',   label: '減速',    color: '#2ecc71', duration: 6000 },
+    freeze: { id: 'freeze', label: '冰凍',    color: '#00d2d3', duration: 3500 },
   };
 
   function reset() {
@@ -83,9 +83,9 @@ const Powerups = (() => {
 
   function getActiveBadges() {
     const badges = [];
-    if (doubleTimer > 0) badges.push(`⚡×2 ${Math.ceil(doubleTimer / 1000)}s`);
-    if (slowTimer > 0) badges.push(`🐢 ${Math.ceil(slowTimer / 1000)}s`);
-    if (freezeTimer > 0) badges.push(`❄️ ${Math.ceil(freezeTimer / 1000)}s`);
+    if (doubleTimer > 0) badges.push(`2X ${Math.ceil(doubleTimer / 1000)}s`);
+    if (slowTimer > 0) badges.push(`SLOW ${Math.ceil(slowTimer / 1000)}s`);
+    if (freezeTimer > 0) badges.push(`ICE ${Math.ceil(freezeTimer / 1000)}s`);
     return badges;
   }
 
