@@ -1031,7 +1031,7 @@ const UI = (() => {
 
     const cx = w / 2;
     const scale = w / 400;
-    let y = 50 * scale;
+    let y = 42 * scale;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1039,34 +1039,32 @@ const UI = (() => {
     ctx.fillStyle = '#2ecc71';
     ctx.font = `bold ${22 * scale}px sans-serif`;
     ctx.fillText('❓ 遊戲說明', cx, y);
-    y += 45 * scale;
+    y += 38 * scale;
 
     const lines = [
-      '🐍 操控蛇蛇，按順序吃字母拼出英文單字',
+      '🐍 操控蛇蛇，依序吃下字母拼出英文單字',
+      '🌀 地圖四邊可穿牆，撞到自己或對手才扣命',
       '',
-      '🎯 場上有正確字母和干擾字母',
-      '   吃對字母 → 蛇變長、得分',
-      '   吃錯字母 → 單字重來（不扣命）',
+      '🎯 吃對字母 → 蛇變長、得分與累積 Combo',
+      '✗  吃錯字母 → 保留進度、重置 Combo（1.5s無敵）',
       '',
-      '💥 撞牆或撞到自己 → 扣一條命',
-      '❤️ 三條命用完 → 遊戲結束',
+      '💎 限時道具：⚡雙倍積分 / 🐢減速 / ❄️冰凍AI',
+      '🎮 模式：單人冒險・🎧聽力盲拼・⚔️AI對戰・📝錯題特訓',
+      '🎨 累計學會單字可解鎖熊貓蛇、黃金龍造型！',
       '',
-      '⭐ 連續完成單字可獲得 combo 加分！',
-      '',
-      '⌨ 鍵盤：方向鍵 / WASD 移動',
-      '📱 手機：滑動或 D-pad 按鈕',
-      '⏸ 暫停：空白鍵 / P / 右上角按鈕',
+      '⌨ 鍵盤：方向鍵 / WASD 移動，R 鍵重聽發音',
+      '📱 手機：滑動或搖桿，點右上角 🔊 重聽 / ⏸ 暫停',
     ];
 
     ctx.fillStyle = '#ddd';
-    ctx.font = `${13 * scale}px sans-serif`;
+    ctx.font = `${12.5 * scale}px sans-serif`;
     lines.forEach(line => {
       if (line === '') { y += 8 * scale; return; }
       ctx.fillText(line, cx, y);
-      y += 21 * scale;
+      y += 22 * scale;
     });
 
-    y += 15 * scale;
+    y += 18 * scale;
     const backW = 160 * scale, backH = 40 * scale;
     ctx.fillStyle = 'rgba(46,204,113,0.12)';
     _roundRect(cx - backW / 2, y - backH / 2, backW, backH, 8 * scale);
