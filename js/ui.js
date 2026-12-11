@@ -21,9 +21,33 @@ const UI = (() => {
   let _pauseButtons = [];
   let _gameOverButtons = [];
 
+  const _imgIcons = {};
+  function _preloadIcons() {
+    const map = {
+      heart: 'assets/sprites/ui_heart.svg',
+      pause: 'assets/sprites/ui_pause.svg',
+      speaker: 'assets/sprites/ui_sound_on.svg',
+      mute: 'assets/sprites/ui_sound_off.svg',
+      swords: 'assets/sprites/ui_swords.svg',
+      home: 'assets/sprites/ui_home.svg',
+      book: 'assets/sprites/ui_book.svg',
+      check: 'assets/sprites/ui_check.svg',
+      trophy: 'assets/sprites/ui_trophy.svg',
+      double: 'assets/images/item_lightning.webp',
+      slow: 'assets/images/gem_slow.webp',
+      freeze: 'assets/images/gem_ice.webp',
+    };
+    for (const [k, src] of Object.entries(map)) {
+      const img = new Image();
+      img.src = src;
+      _imgIcons[k] = img;
+    }
+  }
+
   function init(c, context) {
     canvas = c;
     ctx = context;
+    _preloadIcons();
   }
 
   // 邏輯尺寸（已被 dpr scale 過，直接用 canvas 邏輯尺寸）
@@ -57,9 +81,17 @@ const UI = (() => {
     ctx.fillRect(0, 0, _w(), _h());
   }
 
-  // 自繪向量圖示（取代低質感系統 Emoji）
-  function _drawIcon(type, cx, cy, s, color = '#fff') {
+  // 自繪向量圖示 + 預載 SVG/WebP 圖示（取代低質感系統 Emoji）
+  function _drawIcon(type, cx, cy, s, color = '#fff', alpha = 1) {
     ctx.save();
+    ctx.globalAlpha = alpha;
+    const img = _imgIcons[type];
+    if (img && img.complete && img.naturalWidth > 0) {
+      const drawS = s * 1.42;
+      ctx.drawImage(img, cx - drawS / 2, cy - drawS / 2, drawS, drawS);
+      ctx.restore();
+      return;
+    }
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = Math.max(1.5, s * 0.14);
@@ -249,17 +281,17 @@ const UI = (() => {
       ctx.fillText(opts.sub, textX, cy + 10 * scale);
     } else if (opts.stackedIcon) {
       // 上圖下文（3 欄小工具卡）
-      _drawIcon(opts.stackedIcon, cx, cy - 10 * scale, 16 * scale, color);
+      _drawIcon(opts.stackedIcon, cx, cy - 11 * scale, 20 * scale, color);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#f8fafc';
       ctx.font = `bold ${fontSize}px sans-serif`;
-      ctx.fillText(text, cx, cy + 12 * scale);
+      ctx.fillText(text, cx, cy + 13 * scale);
     } else if (opts.icon) {
-      // 左圖右文（自動置中整組）
+      // 左圖右文（自動置中整組，圖示與字高比例協調）
       ctx.font = `bold ${fontSize}px sans-serif`;
       const tw = ctx.measureText(text).width;
-      const iconS = (opts.iconSize || 15) * scale;
+      const iconS = (opts.iconSize || Math.round((opts.fontSize || 15) * 1.25)) * scale;
       const gap = 8 * scale;
       const startX = cx - (iconS + gap + tw) / 2;
       _drawIcon(opts.icon, startX + iconS / 2, cy, iconS, opts.iconColor || color);
@@ -303,11 +335,11 @@ const UI = (() => {
     ctx.textBaseline = 'middle';
     const row1Y = h * 0.30;
 
-    // 生命愛心（向量繪製）
-    const heartSize = 14 * scale;
+    // 生命愛心（使用 SVG 圖示，空心半透明）
+    const heartSize = 15 * scale;
     for (let i = 0; i < Config.LIVES.max; i++) {
       _drawIcon('heart', pad + 6 * scale + i * (heartSize + 5 * scale), row1Y, heartSize,
-        i < lives ? Config.COLORS.heartFull : Config.COLORS.heartEmpty);
+        i < lives ? Config.COLORS.heartFull : Config.COLORS.heartEmpty, i < lives ? 1 : 0.25);
     }
 
     // Level 膠囊徽章
@@ -400,17 +432,21 @@ const UI = (() => {
         ctx.fillText(displayChar, x, row2Y);
       }
 
-      // 道具 Buff 膠囊標籤（右側）
+      // 道具 Buff 膠囊標籤（右側，附圖示）
       if (typeof Powerups !== 'undefined') {
         const badges = Powerups.getActiveBadges();
         if (badges.length > 0) {
+          const pillW = 66 * scale;
+          const pillX = w - pad - pillW;
           ctx.fillStyle = 'rgba(241,196,15,0.2)';
-          _roundRect(w - pad - 56 * scale, row2Y - 10 * scale, 56 * scale, 20 * scale, 10 * scale);
+          _roundRect(pillX, row2Y - 10 * scale, pillW, 20 * scale, 10 * scale);
           ctx.fill();
+          const bType = Powerups.isDoubleActive() ? 'double' : (Powerups.isSlowActive() ? 'slow' : 'freeze');
+          _drawIcon(bType, pillX + 12 * scale, row2Y, 13 * scale, '#f1c40f');
           ctx.fillStyle = '#f1c40f';
           ctx.font = `bold ${10.5 * scale}px sans-serif`;
           ctx.textAlign = 'center';
-          ctx.fillText(badges[0], w - pad - 28 * scale, row2Y);
+          ctx.fillText(badges[0], pillX + 42 * scale, row2Y);
         }
       }
     }
@@ -818,6 +854,9 @@ const UI = (() => {
     ctx.textBaseline = 'middle';
 
     let y = cardY + 34 * scale;
+    if (isNewRecord || (vsInfo && vsInfo.active && Scoring.getScore() > vsInfo.aiScore)) {
+      _drawIcon('trophy', cx - 72 * scale, y, 22 * scale, '#f1c40f');
+    }
     if (vsInfo && vsInfo.active) {
       const pScore = Scoring.getScore();
       const aScore = vsInfo.aiScore;
@@ -927,13 +966,14 @@ const UI = (() => {
     ctx.fillRect(0, 0, w, h);
   }
 
-  function drawMenu() {
+  function drawMenu(settings, stats = null) {
     const w = _w(), h = _h();
     _drawMenuBackdrop(w, h);
 
     const cx = w / 2;
     const scale = w / 400;
-    let y = h * 0.13;
+    const contentW = 336 * scale;
+    let y = h * 0.085;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -944,62 +984,81 @@ const UI = (() => {
     ctx.fillText('蛇蛇單字冒險', cx, y + 3 * scale);
     ctx.fillStyle = '#2ecc71';
     ctx.fillText('蛇蛇單字冒險', cx, y);
-    y += 34 * scale;
+    y += 32 * scale;
 
     // 膠囊副標
     ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    _roundRect(cx - 95 * scale, y - 11 * scale, 190 * scale, 22 * scale, 11 * scale);
+    _roundRect(cx - 100 * scale, y - 10 * scale, 200 * scale, 20 * scale, 10 * scale);
     ctx.fill();
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = `bold ${11 * scale}px sans-serif`;
+    ctx.font = `bold ${10.5 * scale}px sans-serif`;
     ctx.fillText('SNAKE WORD ADVENTURE', cx, y);
-    y += 52 * scale;
+    y += 26 * scale;
 
+    // 冒險檔案狀態卡
+    const statH = 50 * scale;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    _roundRect(cx - contentW / 2, y, contentW, statH, 14 * scale);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    const sData = stats || { totalWords: 0, bestScore: 0, skinName: '冒險藍蛇' };
+    const statCols = [
+      { label: '累計單字', val: `${sData.totalWords}`, color: '#2ecc71' },
+      { label: '最高紀錄', val: `${sData.bestScore}`, color: '#f1c40f' },
+      { label: '目前造型', val: sData.skinName, color: '#60a5fa' },
+    ];
+    statCols.forEach((sc, i) => {
+      const sx = cx + (i - 1) * (contentW / 3);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `${10 * scale}px sans-serif`;
+      ctx.fillText(sc.label, sx, y + 16 * scale);
+      ctx.fillStyle = sc.color;
+      ctx.font = `bold ${(i === 2 ? 12.5 : 15) * scale}px sans-serif`;
+      ctx.fillText(sc.val, sx, y + 35 * scale);
+    });
+
+    y += statH + 20 * scale;
     _menuButtons = [];
 
-    // 第 1 列：主打單人冒險（全寬）
-    const heroW = 280 * scale, heroH = 52 * scale;
-    _drawToyButton(cx - heroW / 2, y - heroH / 2, heroW, heroH, 14 * scale, '#2ecc71', '單人冒險', {
-      icon: 'play', fontSize: 18, iconSize: 16,
+    // 三種遊戲模式各自獨立一排（全寬積木按鈕）
+    const modeH = 50 * scale, modeGap = 12 * scale;
+    const modes = [
+      { text: '單人冒險', icon: 'play', color: '#2ecc71', action: 'start_solo' },
+      { text: 'AI 對戰模式', icon: 'swords', color: '#ff6b35', action: 'start_vs_ai' },
+      { text: '聽力盲拼', icon: 'headphones', color: '#3498db', action: 'start_listening' },
+    ];
+    modes.forEach(m => {
+      _drawToyButton(cx - contentW / 2, y, contentW, modeH, 13 * scale, m.color, m.text, {
+        icon: m.icon, fontSize: 17, iconSize: 21,
+      });
+      _menuButtons.push({ action: m.action, x: cx - contentW / 2, y, w: contentW, h: modeH });
+      y += modeH + modeGap;
     });
-    _menuButtons.push({ action: 'start_solo', x: cx - heroW / 2, y: y - heroH / 2, w: heroW, h: heroH });
-    y += 64 * scale;
 
-    // 第 2 列：聽力盲拼 | AI 對戰（雙欄並排）
-    const midW = 134 * scale, midH = 48 * scale, midGap = 12 * scale;
-    const midLeftX = cx - midW - midGap / 2;
-    const midRightX = cx + midGap / 2;
-    _drawToyButton(midLeftX, y - midH / 2, midW, midH, 12 * scale, '#3498db', '聽力盲拼', {
-      icon: 'headphones', fontSize: 14.5, iconSize: 14,
-    });
-    _drawToyButton(midRightX, y - midH / 2, midW, midH, 12 * scale, '#ff6b35', 'AI 對戰', {
-      icon: 'swords', fontSize: 14.5, iconSize: 14,
-    });
-    _menuButtons.push(
-      { action: 'start_listening', x: midLeftX, y: y - midH / 2, w: midW, h: midH },
-      { action: 'start_vs_ai', x: midRightX, y: y - midH / 2, w: midW, h: midH }
-    );
-    y += 66 * scale;
+    y += 4 * scale;
 
-    // 第 3 列：造型圖鑑 | 設定 | 遊戲說明（三欄上圖下文）
-    const toolW = 86 * scale, toolH = 56 * scale, toolGap = 11 * scale;
+    // 功能工具列：造型圖鑑 | 設定 | 遊戲說明（三欄上圖下文）
+    const toolGap = 12 * scale;
+    const toolW = (contentW - toolGap * 2) / 3, toolH = 56 * scale;
     const tools = [
       { text: '造型', icon: 'crown', color: '#f1c40f', action: 'skins' },
       { text: '設定', icon: 'gear', color: '#1abc9c', action: 'settings' },
       { text: '說明', icon: 'help', color: '#9b59b6', action: 'help' },
     ];
     tools.forEach((t, i) => {
-      const tx = cx + (i - 1) * (toolW + toolGap) - toolW / 2;
-      const ty = y - toolH / 2;
-      _drawToyButton(tx, ty, toolW, toolH, 12 * scale, t.color, t.text, {
-        stackedIcon: t.icon, fontSize: 12.5,
+      const tx = cx - contentW / 2 + i * (toolW + toolGap);
+      _drawToyButton(tx, y, toolW, toolH, 12 * scale, t.color, t.text, {
+        stackedIcon: t.icon, fontSize: 13.5,
       });
-      _menuButtons.push({ action: t.action, x: tx, y: ty, w: toolW, h: toolH });
+      _menuButtons.push({ action: t.action, x: tx, y, w: toolW, h: toolH });
     });
 
-    // 底部功能列
-    const footY = y + 66 * scale;
-    const smallBtnW = 104 * scale, smallBtnH = 34 * scale, smallGap = 12 * scale;
+    // 底部功能列（固定在下方呼吸空間）
+    const footY = Math.max(y + toolH + 34 * scale, h * 0.84);
+    const smallBtnW = 116 * scale, smallBtnH = 36 * scale, smallGap = 14 * scale;
     const footBtns = [
       { text: '回首頁', icon: 'home', action: 'home' },
       { text: '聯絡作者', icon: 'mail', action: 'contact' },
@@ -1015,9 +1074,9 @@ const UI = (() => {
       ctx.strokeStyle = 'rgba(255,255,255,0.16)';
       ctx.lineWidth = 1;
       ctx.stroke();
-      _drawIcon(btn.icon, bx - 28 * scale, footY, 12 * scale, '#cbd5e1');
+      _drawIcon(btn.icon, bx - 30 * scale, footY, 14 * scale, '#cbd5e1');
       ctx.fillStyle = '#cbd5e1';
-      ctx.font = `${12 * scale}px sans-serif`;
+      ctx.font = `${12.5 * scale}px sans-serif`;
       ctx.fillText(btn.text, bx + 8 * scale, footY);
       _menuButtons.push({
         action: btn.action,
@@ -1026,11 +1085,11 @@ const UI = (() => {
     });
 
     // 版權資訊
-    const infoY = footY + 38 * scale;
+    const infoY = footY + 34 * scale;
     ctx.fillStyle = '#64748b';
     ctx.font = `${10 * scale}px sans-serif`;
     ctx.fillText('作者：小魚爹  ·  v1.0', cx, infoY);
-    ctx.fillText('© 2026 小魚爹學習樂園  nickblog.space', cx, infoY + 16 * scale);
+    ctx.fillText('© 2026 小魚爹學習樂園  nickblog.space', cx, infoY + 15 * scale);
 
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
@@ -1137,14 +1196,18 @@ const UI = (() => {
     ctx.fillText(`累計學會單字：${totalWordsLearned} 個`, cx, y);
     y += 24 * scale;
 
-    // 3D 預覽窗（清除中央遮罩，讓 3D 預覽蛇無遮擋顯示）
+    // 3D 預覽窗（使用圓角 clip 再 clearRect，避免方形邊角突出，並加上柔和內框）
     const winW = 320 * scale, winH = 165 * scale;
     const winX = cx - winW / 2, winY = y;
     if (is3D) {
+      ctx.save();
+      _roundRect(winX, winY, winW, winH, 14 * scale);
+      ctx.clip();
       ctx.clearRect(winX, winY, winW, winH);
+      ctx.restore();
     }
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 2;
     _roundRect(winX, winY, winW, winH, 14 * scale);
     ctx.stroke();
 

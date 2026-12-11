@@ -159,7 +159,7 @@ const Game = (() => {
       levelClearTimer -= dt;
       if (levelClearTimer <= 0) {
         level++;
-        Scene3D.setBiome(level);
+        Scene3D.setBiome('random');
         Snake.resetToInit();
         if (gameMode === 'vs_ai') Rival.init();
         _startLevel();
@@ -343,7 +343,7 @@ const Game = (() => {
     Scoring.reset();
     Powerups.reset();
     Snake.init();
-    Scene3D.setBiome(level);
+    Scene3D.setBiome('random');
     Scene3D.setSkin(selectedSkin);
     if (gameMode === 'vs_ai') {
       Rival.resetStats();
@@ -654,7 +654,15 @@ const Game = (() => {
         }
         Scene3D.render(dt, { x: 0, y: 0 });
       }
-      if (state === STATE.MENU) UI.drawMenu(settings);
+      if (state === STATE.MENU) {
+        const bestScore = Math.max(0, ...Object.values(highScores));
+        const skinObj = (Config.SKINS || []).find(s => s.id === selectedSkin) || Config.SKINS[0];
+        UI.drawMenu(settings, {
+          totalWords: totalWordsLearned,
+          bestScore,
+          skinName: skinObj ? skinObj.name : '冒險藍蛇',
+        });
+      }
       else if (state === STATE.SETTINGS) UI.drawSettings(settings);
       else if (state === STATE.HELP) UI.drawHelp();
       else if (state === STATE.LEVEL_SELECT) UI.drawLevelSelect(wrongHistory.length);

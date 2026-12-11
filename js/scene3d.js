@@ -38,7 +38,9 @@ const Scene3D = (() => {
   let letterMeshes = [];
   let powerupGroup = null;
   let powerupMesh = null;
+  let powerupSprite = null;
   let powerupRing = null;
+  const powerupTexMap = {};
   let particleGroup = null;
   let particles = [];
   let shockwaves = [];
@@ -584,6 +586,24 @@ const Scene3D = (() => {
     powerupRing.position.y = 0.04;
     powerupGroup.add(powerupRing);
 
+    // 載入道具圖片貼圖（來自 sibling 專案的閃電與寶石）
+    const loader = new THREE.TextureLoader();
+    const texFiles = {
+      double: 'assets/images/item_lightning.webp',
+      slow: 'assets/images/gem_slow.webp',
+      freeze: 'assets/images/gem_ice.webp',
+    };
+    for (const [k, url] of Object.entries(texFiles)) {
+      const tex = loader.load(url);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      powerupTexMap[k] = tex;
+    }
+    const spMat = new THREE.SpriteMaterial({ map: powerupTexMap.double, transparent: true });
+    powerupSprite = new THREE.Sprite(spMat);
+    powerupSprite.position.y = 0.72;
+    powerupSprite.scale.set(0.95, 0.95, 1);
+    powerupGroup.add(powerupSprite);
+
     scene.add(powerupGroup);
   }
 
@@ -637,12 +657,21 @@ const Scene3D = (() => {
     canvasEl.style.display = visible ? 'block' : 'none';
   }
 
-  function setBiome(level) {
+  function setBiome(biomeOrLevel) {
     if (!available) return;
+    const keys = Object.keys(BIOMES);
     let key = 'forest';
-    if (level >= 10) key = 'night';
-    else if (level >= 7) key = 'snow';
-    else if (level >= 4) key = 'desert';
+    if (biomeOrLevel === 'random') {
+      const others = keys.filter(k => k !== currentBiomeKey);
+      key = others[Math.floor(Math.random() * others.length)] || 'forest';
+    } else if (BIOMES[biomeOrLevel]) {
+      key = biomeOrLevel;
+    } else {
+      const lv = Number(biomeOrLevel) || 1;
+      if (lv >= 10) key = 'night';
+      else if (lv >= 7) key = 'snow';
+      else if (lv >= 4) key = 'desert';
+    }
 
     if (key === currentBiomeKey) return;
     currentBiomeKey = key;
@@ -660,6 +689,18 @@ const Scene3D = (() => {
       const wColors = { forest: '#ffeaa7', desert: '#f6d58e', snow: '#ffffff', night: '#4ecca3' };
       weatherPoints.material.color.set(wColors[key] || '#ffeaa7');
       weatherPoints.material.size = key === 'snow' ? 0.28 : 0.22;
+    }
+
+    // 同步切換外層網頁插畫背景
+    const bgMap = {
+      forest: 'assets/images/forest_bg.webp',
+      desert: 'assets/images/menu_bg.webp',
+      snow:   'assets/images/ice_bg.webp',
+      night:  'assets/images/lava_bg.webp',
+    };
+    if (document.body && bgMap[key]) {
+      document.body.style.backgroundImage =
+        `linear-gradient(rgba(10, 18, 32, 0.72), rgba(10, 18, 32, 0.85)), url('${bgMap[key]}')`;
     }
   }
 
@@ -906,6 +947,11 @@ const Scene3D = (() => {
     powerupMesh.material.color.set(col);
     powerupMesh.material.emissive.set(col);
     powerupRing.material.color.set(col);
+    if (powerupSprite && powerupTexMap[item.type]) {
+      powerupSprite.material.map = powerupTexMap[item.type];
+      powerupSprite.material.needsUpdate = true;
+      powerupMesh.visible = false;
+    }
   }
 
   function spawnShockwave(gx, gy, colorHex) {
@@ -1003,8 +1049,10 @@ const Scene3D = (() => {
 
     // 道具寶石旋轉與浮動
     if (powerupGroup && powerupGroup.visible) {
-      powerupMesh.position.y = 0.55 + Math.sin(animTime * 4) * 0.1;
+      const bobY = 0.65 + Math.sin(animTime * 4) * 0.1;
+      powerupMesh.position.y = bobY;
       powerupMesh.rotation.y = animTime * 2.5;
+      if (powerupSprite) powerupSprite.position.y = bobY + 0.05;
       const pScale = 1 + Math.sin(animTime * 6) * 0.15;
       powerupRing.scale.setScalar(pScale);
     }
@@ -1077,14 +1125,16 @@ const Scene3D = (() => {
     }
 
     if (menuMode && previewSnakeMode) {
-      // 造型圖鑑：近距離環繞預覽蛇，並將視角往下偏讓蛇落在上方 3D 展示窗中央
+      // 造型圖鑑：適當距離環繞完整 3 節預覽蛇，讓整條蛇完整置中於上方 3D 展示窗
       const angle = animTime * 0.65;
+      const centerX = snakeHeadWorld.x;
+      const centerZ = snakeHeadWorld.z - 0.8;
       camera.position.set(
-        snakeHeadWorld.x + Math.sin(angle) * 5.2,
-        3.6,
-        snakeHeadWorld.z + Math.cos(angle) * 5.2
+        centerX + Math.sin(angle) * 8.2,
+        5.2,
+        centerZ + Math.cos(angle) * 8.2
       );
-      camera.lookAt(snakeHeadWorld.x, -1.35, snakeHeadWorld.z);
+      camera.lookAt(centerX, -1.65, centerZ);
     } else if (menuMode) {
       // 主選單背景：緩慢環繞 3D 森林草地棋盤
       const angle = animTime * 0.22;

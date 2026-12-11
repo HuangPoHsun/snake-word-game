@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="trophyGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="42%" stop-color="#facc15"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="trophyInner" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#b45309"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="trophyBase" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Left & Right Handles -->
+  <path d="M19 16 C9 16 8 29 16 33 C18.5 34.2 21 34 22 33" fill="none" stroke="#0f172a" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M19 16 C9 16 8 29 16 33 C18.5 34.2 21 34 22 33" fill="none" stroke="url(#trophyGold)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <path d="M45 16 C55 16 56 29 48 33 C45.5 34.2 43 34 42 33" fill="none" stroke="#0f172a" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M45 16 C55 16 56 29 48 33 C45.5 34.2 43 34 42 33" fill="none" stroke="url(#trophyGold)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stem -->
+  <path d="M27 40 L27 48 L37 48 L37 40 Z" fill="url(#trophyGold)" stroke="#0f172a" stroke-width="2.8" stroke-linejoin="round"/>
+
+  <!-- Pedestal Base -->
+  <rect x="20" y="48" width="24" height="5" rx="2.2" fill="url(#trophyGold)" stroke="#0f172a" stroke-width="2.8" stroke-linejoin="round"/>
+  <rect x="16" y="53" width="32" height="6" rx="2.5" fill="url(#trophyBase)" stroke="#0f172a" stroke-width="2.8" stroke-linejoin="round"/>
+  <line x1="20" y1="55.5" x2="36" y2="55.5" stroke="#94a3b8" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- Main Cup Body -->
+  <path d="M18 11 L46 11 L44 26 C43.2 34.8 38.2 41 32 41 C25.8 41 20.8 34.8 20 26 Z" fill="url(#trophyGold)" stroke="#0f172a" stroke-width="2.8" stroke-linejoin="round"/>
+
+  <!-- Top Rim -->
+  <rect x="16" y="8" width="32" height="5.5" rx="2.75" fill="url(#trophyGold)" stroke="#0f172a" stroke-width="2.8" stroke-linejoin="round"/>
+  <line x1="20" y1="10.2" x2="34" y2="10.2" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- Glossy Highlight on Cup -->
+  <path d="M22.5 16.5 L23.5 26 C24 30.2 25.6 33.5 27.8 35.5" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" opacity="0.72"/>
+
+  <!-- Center Star Emblem -->
+  <path d="M32 18.5 L34.2 23 L39.2 23.7 L35.6 27.2 L36.4 32.1 L32 29.8 L27.6 32.1 L28.4 27.2 L24.8 23.7 L29.8 23 Z" fill="#fef9c3" stroke="#b45309" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>
