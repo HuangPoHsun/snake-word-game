@@ -12,21 +12,24 @@ const Letters = (() => {
   let letterIndex = 0;         // 目前要吃第幾個字母
   let tiles = [];              // 場上所有字母方塊 [{x, y, char, isCorrect, index}]
 
-  // 隨機產生不與蛇身重疊的空格位置
-  function _randomFreeCell() {
+  // 隨機產生不與蛇身重疊且避開蛇頭周圍的空格位置
+  function _randomFreeCell(avoidHeadRadius = 2) {
     const cols = Config.GRID.cols;
     const rows = Config.GRID.rows;
+    const head = Snake.getHead();
+    const isNearHead = (x, y) => head && avoidHeadRadius > 0 &&
+      (Math.abs(x - head.x) + Math.abs(y - head.y) <= avoidHeadRadius);
+
     let attempts = 0;
     while (attempts < 500) {
       const x = Math.floor(Math.random() * cols);
       const y = Math.floor(Math.random() * rows);
-      // 不能與蛇重疊
       if (Snake.occupies(x, y)) { attempts++; continue; }
-      // 不能與已有字母重疊
       if (tiles.some(t => t.x === x && t.y === y)) { attempts++; continue; }
+      if (isNearHead(x, y)) { attempts++; continue; }
       return { x, y };
     }
-    // fallback：找第一個空格
+    // fallback：放寬蛇頭距離限制，找第一個空格
     for (let x = 0; x < cols; x++) {
       for (let y = 0; y < rows; y++) {
         if (!Snake.occupies(x, y) && !tiles.some(t => t.x === x && t.y === y)) {
@@ -42,12 +45,8 @@ const Letters = (() => {
     const wordChars = new Set(word.toUpperCase().split(''));
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     const available = alphabet.split('').filter(c => !wordChars.has(c));
-    const result = [];
-    const shuffled = [...available].sort(() => Math.random() - 0.5);
-    for (let i = 0; i < count && i < shuffled.length; i++) {
-      result.push(shuffled[i]);
-    }
-    return result;
+    const shuffled = Levels.shuffle(available);
+    return shuffled.slice(0, count);
   }
 
   // 設定新單字並散佈字母
@@ -57,13 +56,13 @@ const Letters = (() => {
     _layoutLetters(distractorCount);
   }
 
-  // 散佈字母到場上
+  // 散佈字母到場上（僅佈局尚未吃掉的字母與干擾字母）
   function _layoutLetters(distractorCount) {
     tiles = [];
     const word = currentWord.word.toUpperCase();
 
-    // 正確字母
-    for (let i = 0; i < word.length; i++) {
+    // 尚未吃的正確字母
+    for (let i = letterIndex; i < word.length; i++) {
       const pos = _randomFreeCell();
       tiles.push({ x: pos.x, y: pos.y, char: word[i], isCorrect: true, index: i });
     }
@@ -96,9 +95,8 @@ const Letters = (() => {
     }
   }
 
-  // 吃錯後重新排列所有字母位置
+  // 吃錯後重新排列剩餘字母位置（保留已吃對的進度）
   function reshufflePositions(distractorCount) {
-    letterIndex = 0;
     _layoutLetters(distractorCount);
   }
 

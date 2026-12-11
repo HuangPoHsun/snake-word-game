@@ -13,10 +13,12 @@ const Controls = (() => {
   let _onDirection = null;
   let _onPause = null;
   let _onConfirm = null;
+  let _onSpeak = null;
 
   // 滑動觸控狀態
   let _touchStartX = 0;
   let _touchStartY = 0;
+  let _swipeTurned = false;
   const MIN_SWIPE = 30;
 
   // 虛擬搖桿狀態
@@ -30,10 +32,11 @@ const Controls = (() => {
   const JOYSTICK_DEAD_ZONE = 15;   // 死區
   const JOYSTICK_KNOB_R = 28;      // 搖桿球半徑
 
-  function init(onDirection, onPause, onConfirm) {
+  function init(onDirection, onPause, onConfirm, onSpeak) {
     _onDirection = onDirection;
     _onPause = onPause;
     _onConfirm = onConfirm;
+    _onSpeak = onSpeak;
 
     document.addEventListener('keydown', _handleKey);
 
@@ -73,6 +76,8 @@ const Controls = (() => {
         e.preventDefault(); _onPause?.(); break;
       case 'Enter':
         e.preventDefault(); _onConfirm?.(); break;
+      case 'r': case 'R':
+        e.preventDefault(); _onSpeak?.(); break;
     }
   }
 
@@ -84,6 +89,7 @@ const Controls = (() => {
       const touch = e.touches[0];
       _touchStartX = touch.clientX;
       _touchStartY = touch.clientY;
+      _swipeTurned = false;
       return;
     }
 
@@ -108,6 +114,26 @@ const Controls = (() => {
 
   function _handleTouchMove(e) {
     e.preventDefault();
+
+    if (mode === Config.CONTROL.SWIPE) {
+      const touch = e.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - _touchStartX;
+      const dy = touch.clientY - _touchStartY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist >= MIN_SWIPE) {
+        if (Math.abs(dx) > Math.abs(dy)) {
+          _onDirection?.(dx > 0 ? 'right' : 'left');
+        } else {
+          _onDirection?.(dy > 0 ? 'down' : 'up');
+        }
+        // 更新起點以支援單指不離手連續滑動轉彎
+        _touchStartX = touch.clientX;
+        _touchStartY = touch.clientY;
+        _swipeTurned = true;
+      }
+      return;
+    }
 
     if (mode === Config.CONTROL.DPAD && _joystickActive) {
       // 找到對應的觸控點
@@ -149,6 +175,10 @@ const Controls = (() => {
     e.preventDefault();
 
     if (mode === Config.CONTROL.SWIPE) {
+      if (_swipeTurned) {
+        _swipeTurned = false;
+        return;
+      }
       const touch = e.changedTouches[0];
       const dx = touch.clientX - _touchStartX;
       const dy = touch.clientY - _touchStartY;

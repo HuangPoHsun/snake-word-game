@@ -9,9 +9,11 @@
 
 const Snake = (() => {
   let body = [];        // [{x, y}, ...] head = body[0]
+  let prevBody = [];    // 上一步蛇身位置（用於 60fps 平滑插值）
   let direction = 'up';
-  let nextDirection = 'up';
+  let dirQueue = [];    // 方向輸入佇列（最多 2 步，解決快速連按吃鍵）
   let growing = false;
+  const MAX_DIR_QUEUE = 2;
 
   // 方向向量
   const DIR = {
@@ -32,8 +34,9 @@ const Snake = (() => {
       body.push({ x: cx, y: cy + i });
     }
     direction = Config.SNAKE.initDirection;
-    nextDirection = direction;
+    dirQueue = [];
     growing = false;
+    prevBody = body.map(s => ({ ...s }));
   }
 
   // 重置蛇到初始長度（撞牆/自撞後）
@@ -45,18 +48,24 @@ const Snake = (() => {
       body.push({ x: cx, y: cy + i });
     }
     direction = Config.SNAKE.initDirection;
-    nextDirection = direction;
+    dirQueue = [];
     growing = false;
+    prevBody = body.map(s => ({ ...s }));
   }
 
   function setDirection(dir) {
-    if (OPPOSITE[dir] === direction) return; // 禁止反向
-    nextDirection = dir;
+    const lastDir = dirQueue.length > 0 ? dirQueue[dirQueue.length - 1] : direction;
+    if (dir === lastDir || OPPOSITE[dir] === lastDir) return; // 禁止同向重複或 180 度反向
+    if (dirQueue.length < MAX_DIR_QUEUE) {
+      dirQueue.push(dir);
+    }
   }
 
   // 移動一步，回傳 { head, ate, collision }
   function move() {
-    direction = nextDirection;
+    if (dirQueue.length > 0) {
+      direction = dirQueue.shift();
+    }
     const d = DIR[direction];
     const head = { x: body[0].x + d.x, y: body[0].y + d.y };
 
@@ -74,7 +83,8 @@ const Snake = (() => {
       }
     }
 
-    // 正常移動
+    // 正常移動：先記錄移動前位置供插值繪製
+    prevBody = body.map(s => ({ ...s }));
     body.unshift(head);
     if (growing) {
       growing = false;
@@ -90,6 +100,7 @@ const Snake = (() => {
   }
 
   function getBody() { return body; }
+  function getPrevBody() { return prevBody; }
   function getHead() { return body[0]; }
   function getDirection() { return direction; }
 
@@ -98,5 +109,5 @@ const Snake = (() => {
     return body.some(s => s.x === x && s.y === y);
   }
 
-  return { init, resetToInit, setDirection, move, grow, getBody, getHead, getDirection, occupies };
+  return { init, resetToInit, setDirection, move, grow, getBody, getPrevBody, getHead, getDirection, occupies };
 })();

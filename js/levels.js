@@ -202,7 +202,7 @@ const Levels = (() => {
     mk('sustain','維持'), mk('complaint','投訴'),
     mk('liability','責任'), mk('viable','可行的'), mk('compliance','合規'),
     mk('supplier','供應商'), mk('identify','識別'),
-    mk('proposal','提案'), mk('protocol','協議'), mk('component','組成'),
+    mk('protocol','協議'), mk('component','組成'),
     mk('overhead','間接費用'), mk('postpone','延後'),
     mk('fundamental','基本的'), mk('disruption','中斷'),
     mk('redundancy','冗員'), mk('assumption','假設'),
@@ -228,11 +228,16 @@ const Levels = (() => {
     return a;
   }
 
-  // 取得指定難度的單字，隨機排列
+  // 取得指定難度的單字，去重並隨機排列
   function getWords(level) {
     const bank = { elementary, middle, high, toeic600, toeic999 }[level] || elementary;
-    // 過濾掉含空格的單字（貪食蛇不適合多字詞）
-    const valid = bank.filter(w => !w.word.includes(' '));
+    // 過濾掉含空格的單字與重複單字
+    const seen = new Set();
+    const valid = bank.filter(w => {
+      if (w.word.includes(' ') || seen.has(w.word)) return false;
+      seen.add(w.word);
+      return true;
+    });
     return shuffle(valid);
   }
 

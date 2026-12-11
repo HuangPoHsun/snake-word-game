@@ -205,13 +205,24 @@ const UI = (() => {
   // ══════════════════════════════════════
   // 蛇
   // ══════════════════════════════════════
-  function drawSnake(body, direction, invincible) {
+  function drawSnake(body, direction, invincible, prevBody, interp = 1) {
     const cell = Config.GRID.cellSize;
     const offY = Config.HUD_HEIGHT;
 
     body.forEach((seg, i) => {
-      const px = seg.x * cell;
-      const py = offY + seg.y * cell;
+      let drawX = seg.x;
+      let drawY = seg.y;
+      if (prevBody && prevBody[i] && interp < 1) {
+        const dx = seg.x - prevBody[i].x;
+        const dy = seg.y - prevBody[i].y;
+        // 穿越邊界時不做插值，避免橫跨整個畫面
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+          drawX = prevBody[i].x + dx * interp;
+          drawY = prevBody[i].y + dy * interp;
+        }
+      }
+      const px = drawX * cell;
+      const py = offY + drawY * cell;
       const r = cell * 0.45;
 
       if (invincible && Math.floor(Date.now() / 100) % 2 === 0) {
@@ -328,6 +339,10 @@ const UI = (() => {
     ctx.font = `bold ${28 * scale}px sans-serif`;
     ctx.fillText(Math.ceil(countdown / 1000), cx, cy + 85 * scale);
 
+    ctx.fillStyle = '#888';
+    ctx.font = `${12 * scale}px sans-serif`;
+    ctx.fillText('點擊或按空白鍵跳過', cx, cy + 120 * scale);
+
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
   }
@@ -391,7 +406,7 @@ const UI = (() => {
 
     ctx.fillStyle = '#e74c3c';
     ctx.font = `bold ${22 * scale}px sans-serif`;
-    ctx.fillText('✗ 吃錯了！重新開始', cx, cy - 35 * scale);
+    ctx.fillText('✗ 吃錯了！保留進度繼續', cx, cy - 35 * scale);
 
     ctx.fillStyle = '#fff';
     ctx.font = `bold ${50 * scale}px sans-serif`;
@@ -478,7 +493,7 @@ const UI = (() => {
   }
 
   // 遊戲結束
-  function drawGameOver() {
+  function drawGameOver(highScore = 0, isNewRecord = false, missedWords = []) {
     _drawOverlay(0.85);
     const w = _w(), h = _h();
     const cx = w / 2, cy = h / 2;
@@ -487,26 +502,60 @@ const UI = (() => {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
+    const hasMissed = missedWords.length > 0;
+    const topY = hasMissed ? cy - 135 * scale : cy - 95 * scale;
+
     ctx.fillStyle = '#fff';
-    ctx.font = `bold ${28 * scale}px sans-serif`;
-    ctx.fillText('🐍 蛇蛇單字冒險 🐍', cx, cy - 80 * scale);
+    ctx.font = `bold ${26 * scale}px sans-serif`;
+    ctx.fillText('🐍 蛇蛇單字冒險 🐍', cx, topY);
 
     ctx.fillStyle = '#f1c40f';
-    ctx.font = `${20 * scale}px sans-serif`;
-    ctx.fillText(`恭喜你學了 ${Scoring.getWordsCompleted()} 個單字！`, cx, cy - 30 * scale);
+    ctx.font = `${19 * scale}px sans-serif`;
+    ctx.fillText(`恭喜你學了 ${Scoring.getWordsCompleted()} 個單字！`, cx, topY + 40 * scale);
 
     ctx.fillStyle = '#fff';
-    ctx.font = `${18 * scale}px sans-serif`;
-    ctx.fillText(`分數：${Scoring.getScore()}`, cx, cy + 10 * scale);
-    ctx.fillText(`最高 combo：×${Scoring.getMaxCombo() >= 2 ? Scoring.getMaxCombo() : '-'}`, cx, cy + 40 * scale);
+    ctx.font = `${17 * scale}px sans-serif`;
+    ctx.fillText(`分數：${Scoring.getScore()}   最高分：${highScore}`, cx, topY + 75 * scale);
 
-    ctx.fillStyle = '#aaa';
-    ctx.font = `${14 * scale}px sans-serif`;
-    ctx.fillText('下次再來挑戰！', cx, cy + 75 * scale);
+    if (isNewRecord) {
+      ctx.fillStyle = '#2ecc71';
+      ctx.font = `bold ${15 * scale}px sans-serif`;
+      ctx.fillText('🏆 新紀錄！', cx, topY + 100 * scale);
+    }
+
+    ctx.fillStyle = '#ddd';
+    ctx.font = `${16 * scale}px sans-serif`;
+    ctx.fillText(`最高 combo：×${Scoring.getMaxCombo() >= 2 ? Scoring.getMaxCombo() : '-'}`, cx, topY + (isNewRecord ? 125 : 105) * scale);
+
+    let nextY = topY + (isNewRecord ? 155 : 135) * scale;
+    if (hasMissed) {
+      ctx.fillStyle = '#e74c3c';
+      ctx.font = `bold ${14 * scale}px sans-serif`;
+      ctx.fillText('📖 本局錯題回顧', cx, nextY);
+      nextY += 22 * scale;
+      const previewList = missedWords.slice(0, 4);
+      ctx.fillStyle = '#ecf0f1';
+      ctx.font = `${13 * scale}px sans-serif`;
+      previewList.forEach(item => {
+        ctx.fillText(`${item.word} — ${item.translation}`, cx, nextY);
+        nextY += 20 * scale;
+      });
+      if (missedWords.length > 4) {
+        ctx.fillStyle = '#aaa';
+        ctx.fillText(`...還有 ${missedWords.length - 4} 個單字`, cx, nextY);
+        nextY += 20 * scale;
+      }
+      nextY += 10 * scale;
+    } else {
+      ctx.fillStyle = '#aaa';
+      ctx.font = `${14 * scale}px sans-serif`;
+      ctx.fillText('下次再來挑戰！', cx, nextY);
+      nextY += 32 * scale;
+    }
 
     ctx.fillStyle = '#2ecc71';
     ctx.font = `bold ${16 * scale}px sans-serif`;
-    ctx.fillText('點擊回到主選單', cx, cy + 110 * scale);
+    ctx.fillText('點擊回到主選單', cx, nextY + 8 * scale);
 
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
@@ -628,6 +677,7 @@ const UI = (() => {
 
     const btnW = 260 * scale, btnH = 50 * scale, gap = 12 * scale;
     const levels = [
+      { text: '🚀 漸進挑戰', sub: '隨關卡從國小升至多益', value: 'progressive', color: '#1abc9c' },
       { text: '🌱 國小單字', sub: '3~7 字母・150 題', value: 'elementary', color: '#2ecc71' },
       { text: '📖 國中單字', sub: '4~10 字母・150 題', value: 'middle', color: '#3498db' },
       { text: '🎓 高中單字', sub: '3~8 字母・150 題', value: 'high', color: '#e67e22' },

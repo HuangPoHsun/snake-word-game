@@ -42,6 +42,9 @@ const Game = (() => {
   let spellingState = null;  // { word, charIndex, phaseTimer, phase }
   let selectedWordLevel = 'elementary';  // 玩家選擇的單字難度
   let _lastTouchTime = 0;  // 觸控時間戳，用來忽略瀏覽器在 touchend 後合成的 click 事件（避免暫停被立刻取消）
+  let highScores = {};     // 各難度最高分紀錄
+  let isNewRecord = false; // 本局是否破紀錄
+  let missedWords = [];    // 本局吃錯或碰撞過的單字清單 [{ word, translation }]
 
   // 設定
   let settings = {
@@ -64,7 +67,7 @@ const Game = (() => {
     canvas.addEventListener('click', _handleClick);
     canvas.addEventListener('touchend', _handleTouchClick);
 
-    Controls.init(_onDirection, _onPause, _onConfirm);
+    Controls.init(_onDirection, _onPause, _onConfirm, _onSpeak);
     Controls.setMode(settings.control);
 
     requestAnimationFrame(_loop);
@@ -124,7 +127,19 @@ const Game = (() => {
     }
     if (state === STATE.WORD_COMPLETE) {
       wordCompleteTimer -= dt;
-      if (wordCompleteTimer <= 0) _nextWord();
+      if (wordCompleteTimer <= 0) {
+        const word = Letters.getCurrentWord();
+        Audio.playWordComplete();
+        if (Scoring.getCombo() >= 2) Audio.playComboUp();
+        state = STATE.SPELLING;
+        spellingState = {
+          word: word,
+          chars: word.word.toUpperCase().split(''),
+          charIndex: 0,
+          phase: 'letters',
+          phaseTimer: 800,
+        };
+      }
       return;
     }
     if (state === STATE.LEVEL_CLEAR) {
@@ -170,6 +185,8 @@ const Game = (() => {
 
       if (lives <= 0) {
         state = STATE.GAME_OVER;
+        _recordMissedWord(Letters.getCurrentWord());
+        _updateHighScore();
         if (window.NickBlogProgress) {
           window.NickBlogProgress.record('snake-word-game', { event: 'result', score: Scoring.getScore(), level });
         }
@@ -178,6 +195,7 @@ const Game = (() => {
         return;
       }
       Snake.resetToInit();
+      invincibleTimer = Config.INVINCIBLE_DURATION;
       moveTimer = 0;
       return;
     }
@@ -195,34 +213,22 @@ const Game = (() => {
 
       if (Letters.isWordComplete()) {
         Scoring.onWordComplete();
-        const word = Letters.getCurrentWord();
-        // 延遲進入拼讀模式，等最後一個字母念完
+        // 延遲進入拼讀模式，等最後一個字母念完（由 _update 計時轉換，避免 setTimeout 狀態競爭）
         state = STATE.WORD_COMPLETE;
-        wordCompleteTimer = 1200;  // 等字母發音結束
-        // 用 setTimeout 延遲進入拼讀，避免音效重疊
-        setTimeout(() => {
-          Audio.playWordComplete();
-          if (Scoring.getCombo() >= 2) Audio.playComboUp();
-          state = STATE.SPELLING;
-          spellingState = {
-            word: word,
-            chars: word.word.toUpperCase().split(''),
-            charIndex: 0,
-            phase: 'letters',
-            phaseTimer: 800,
-          };
-        }, 1200);
+        wordCompleteTimer = 1200;
       }
-    } else if (eatResult === 'wrong') {
+    } else if (eatResult === 'wrong' && invincibleTimer <= 0) {
       Scoring.onWrongLetter();
       Audio.playWrong();
       UI.triggerShake();
+      _recordMissedWord(Letters.getCurrentWord());
       Letters.reshufflePositions(Config.getDistractorCount(level));
-      // 蛇回到初始位置，倒數 3 秒再繼續
+      // 蛇回到初始位置，倒數 1 秒再繼續並給予短暫無敵
       Snake.resetToInit();
+      invincibleTimer = Config.INVINCIBLE_DURATION;
       moveTimer = 0;
       state = STATE.WRONG_COUNTDOWN;
-      wrongCountdownTimer = 3000;
+      wrongCountdownTimer = 1000;
     }
   }
 
@@ -231,6 +237,10 @@ const Game = (() => {
     if (window.NickBlogProgress) window.NickBlogProgress.record('snake-word-game', { event: 'start' });
     level = 1;
     lives = Config.LIVES.max;
+    invincibleTimer = 0;
+    spellingState = null;
+    isNewRecord = false;
+    missedWords = [];
     usedWords.clear();
     Scoring.reset();
     Snake.init();
@@ -239,14 +249,17 @@ const Game = (() => {
   }
 
   function _startLevel() {
-    // 使用玩家選擇的單字難度，而非 level 自動對應
-    const allWords = Levels.getWords(selectedWordLevel);
+    // 漸進挑戰模式依關卡自動提升字庫難度，其餘使用玩家選擇的單字難度
+    const targetLevel = selectedWordLevel === 'progressive'
+      ? Config.getWordLevel(level)
+      : selectedWordLevel;
+    const allWords = Levels.getWords(targetLevel);
     const available = allWords.filter(w => !usedWords.has(w.word));
     wordQueue = available.slice(0, Config.WORDS_PER_LEVEL);
 
     if (wordQueue.length < Config.WORDS_PER_LEVEL) {
       usedWords.clear();
-      wordQueue = Levels.getWords(selectedWordLevel).slice(0, Config.WORDS_PER_LEVEL);
+      wordQueue = Levels.getWords(targetLevel).slice(0, Config.WORDS_PER_LEVEL);
     }
 
     wordQueue.forEach(w => usedWords.add(w.word));
@@ -318,15 +331,14 @@ const Game = (() => {
   function _onDirection(dir) {
     if (state !== STATE.PLAYING) return;
     Snake.setDirection(dir);
-    // 按鍵後立刻移動，不等計時器（操作更靈敏）
-    const interval = Config.getMoveInterval(level);
-    if (moveTimer > interval * 0.3) {
-      moveTimer = 0;
-      _moveSnake();
-    }
   }
 
   function _onPause() {
+    if (state === STATE.PREVIEW) {
+      previewTimer = 0;
+      state = STATE.PLAYING;
+      return;
+    }
     if (state === STATE.PLAYING) {
       state = STATE.PAUSE;
       Audio.pauseBgm();
@@ -337,8 +349,17 @@ const Game = (() => {
   }
 
   function _onConfirm() {
-    if (state === STATE.GAME_OVER) state = STATE.MENU;
+    if (state === STATE.PREVIEW) {
+      previewTimer = 0;
+      state = STATE.PLAYING;
+    } else if (state === STATE.GAME_OVER) state = STATE.MENU;
     else if (state === STATE.PAUSE) _onPause();  // 統一用 _onPause
+  }
+
+  function _onSpeak() {
+    if (state !== STATE.PLAYING && state !== STATE.PREVIEW) return;
+    const word = Letters.getCurrentWord();
+    if (word) Audio.speakWithChinese(word.word, word.translation);
   }
 
   // ── 點擊處理 ──
@@ -373,7 +394,7 @@ const Game = (() => {
   function _handleTouchClick(e) {
     _lastTouchTime = Date.now();
     e.preventDefault();  // 阻止合成 click（雙保險）
-    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT, STATE.GAME_OVER, STATE.PAUSE].includes(state)) {
+    if ([STATE.MENU, STATE.SETTINGS, STATE.HELP, STATE.LEVEL_SELECT, STATE.PREVIEW, STATE.GAME_OVER, STATE.PAUSE].includes(state)) {
       e.stopImmediatePropagation();  // 阻止 controls.js 的 touchend handler 繼續跑（避免 _onConfirm 把 PAUSE 切回 PLAYING）
       _processClick(e);
       return;
@@ -435,6 +456,9 @@ const Game = (() => {
         Audio.playClick();
         state = STATE.MENU;
       }
+    } else if (state === STATE.PREVIEW) {
+      previewTimer = 0;
+      state = STATE.PLAYING;
     } else if (state === STATE.GAME_OVER) {
       Audio.playClick();
       state = STATE.MENU;
@@ -469,7 +493,10 @@ const Game = (() => {
     UI.drawHUD(level, lives, Letters.getCurrentWord(), Letters.getLetterIndex(), Letters.getTargetChar());
     UI.drawBoard();
     UI.drawLetters(Letters.getTiles(), Letters.getTargetChar(), settings.difficulty);
-    UI.drawSnake(Snake.getBody(), Snake.getDirection(), invincibleTimer > 0);
+    const interp = (state === STATE.PLAYING)
+      ? Math.min(1, moveTimer / Config.getMoveInterval(level))
+      : 1;
+    UI.drawSnake(Snake.getBody(), Snake.getDirection(), invincibleTimer > 0, Snake.getPrevBody(), interp);
 
     ctx.restore();
 
@@ -480,7 +507,25 @@ const Game = (() => {
     else if (state === STATE.WRONG_COUNTDOWN) UI.drawWrongCountdown(wrongCountdownTimer);
     else if (state === STATE.SPELLING) UI.drawSpelling(spellingState);
     else if (state === STATE.LEVEL_CLEAR) UI.drawLevelClear(level);
-    else if (state === STATE.GAME_OVER) UI.drawGameOver();
+    else if (state === STATE.GAME_OVER) UI.drawGameOver(highScores[selectedWordLevel] || 0, isNewRecord, missedWords);
+  }
+
+  // ── 錯題紀錄與最高分 ──
+  function _recordMissedWord(wordObj) {
+    if (!wordObj) return;
+    if (!missedWords.some(w => w.word === wordObj.word)) {
+      missedWords.push({ word: wordObj.word, translation: wordObj.translation });
+    }
+  }
+
+  function _updateHighScore() {
+    const cur = Scoring.getScore();
+    const prev = highScores[selectedWordLevel] || 0;
+    if (cur > prev) {
+      highScores[selectedWordLevel] = cur;
+      isNewRecord = true;
+      _saveSettings();
+    }
   }
 
   // ── 設定存取 ──
@@ -491,13 +536,17 @@ const Game = (() => {
         const s = JSON.parse(saved);
         if (s.difficulty) settings.difficulty = s.difficulty;
         if (s.control) settings.control = s.control;
+        if (s.highScores && typeof s.highScores === 'object') highScores = s.highScores;
       }
     } catch (e) {}
   }
 
   function _saveSettings() {
     try {
-      localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(settings));
+      localStorage.setItem(Config.STORAGE_KEY, JSON.stringify({
+        ...settings,
+        highScores,
+      }));
     } catch (e) {}
   }
 
